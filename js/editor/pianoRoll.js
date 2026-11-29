@@ -1121,9 +1121,13 @@ export function mountPianoRoll(rootEl, opts = {}) {
     $('#prGenerate').addEventListener('click', async () => {
         const seq = getSeq(), pattern = getPattern(), channel = getChannelInfo();
         if (!pattern || !channel || isComment()) return;
+        stop(false);
         const kind = channel.isDrum ? 'drums' : 'melodic';
         const choice = await chooseGeneratedNotes({ isDrum: channel.isDrum, hasNotes: pattern.notes.length > 0,
-            defaults: generationDefaults[kind] });
+            defaults: generationDefaults[kind],preview:{timeDivision:seq.timeDivision,bpm:seq.tempo,
+                prepare:()=>prepareManualVoice(seq,channel),
+                startVoice:(key,vel,isCurrent)=>startManualVoice(seq,channel,key,vel,isCurrent),
+                silence:silenceManualVoices} });
         if (!choice || getSeq() !== seq || getPattern() !== pattern || getChannelInfo() !== channel) return;
         generationDefaults[kind] = choice;
         const transpose=choice.source==='library'&&choice.pitch==='transpose'&&!channel.isDrum?((choice.tonic-choice.phrase.tonic+18)%12)-6:0;

@@ -1418,3 +1418,21 @@ body .log-box { -webkit-user-select:none; user-select:none; }
 .drum-row { grid-template-columns:500px repeat(var(--drum-steps),28px); }
 .drum-row-label .drum-velocity-slider { width:70px; padding:0; accent-color:#ed9861; }
 @media(max-width:800px) { .phrase-library-content { grid-template-columns:1fr; } .phrase-library-list { height:180px; } .drum-row { grid-template-columns:350px repeat(var(--drum-steps),28px); } .drum-row-label .drum-velocity-slider { width:60px; } }
+/* Generator dialogs: bounded content, stable labels and always reachable actions. */
+.pattern-generator { width:min(660px,calc(100vw - 24px)); max-height:calc(100dvh - 24px); }
+.pattern-generator form { display:flex; flex-direction:column; max-height:calc(100dvh - 26px); min-height:0; }
+.pattern-generator .arr-dialog-title,.pattern-generator .arr-dialog-footer { flex-shrink:0; }
+.pattern-generator .arr-dialog-body { min-height:0; overflow-y:auto; overflow-x:hidden; }
+.pattern-generator .arr-field,.generator-library { min-width:0; }
+.pattern-generator .arr-field { display:grid; grid-template-columns:100px minmax(0,1fr); }
+.pattern-generator .arr-field > span:first-child { width:auto; }
+.pattern-generator select { width:100%; text-overflow:ellipsis; }
+.pattern-generator .generator-library { display:flex; flex-direction:column; gap:10px; margin:0; }
+.pattern-generator .generator-library .arr-field { margin:0; }
+.pattern-generator p { margin:0; font-size:12px; overflow-wrap:anywhere; }
+.pattern-generator [data-note-preview] { display:block; width:100%; height:140px; background:#10141a; border:1px solid var(--border); border-radius:4px; }
+.pattern-preview-controls { display:flex; gap:8px; flex-wrap:wrap; }
+.pattern-generator [data-preview-status] { font-size:12px; overflow-wrap:anywhere; }
+.track-generator .generator-library { min-inline-size:0; }
+.track-generator select { text-overflow:ellipsis; }
+@media(max-width:480px) { .pattern-generator .arr-field { grid-template-columns:1fr; gap:4px; } .pattern-generator .arr-dialog-body { padding:12px; } }
