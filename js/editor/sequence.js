@@ -11,6 +11,7 @@ function makeId(prefix) {
 export class Sequence {
     constructor(data = {}) {
         this.version = 1;
+        this.generationInfo = data.generationInfo ?? null;
         this.audioAssets = data.audioAssets ?? [];
         this.audioClips = data.audioClips ?? [];
         this.timeMarkers = data.timeMarkers ?? [];
@@ -65,6 +66,7 @@ export class Sequence {
     toJSON(indent = 2) {
         return JSON.stringify({
             version: this.version,
+            generationInfo: this.generationInfo,
             audioAssets: this.audioAssets,
             audioClips: this.audioClips,
             timeMarkers: this.timeMarkers,

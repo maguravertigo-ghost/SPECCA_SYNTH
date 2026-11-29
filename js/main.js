@@ -1,3 +1,4 @@
+import {openPhraseLibrary} from './ui/phraseLibrary.js';
 import {readProjectLibrary,writeProjectLibrary} from './editor/projectLibrary.js';
 import {openProjectLibrary} from './ui/projectLibrary.js';
 import {importWav} from './core/audioTracks.js';
@@ -406,6 +407,7 @@ function exportChannelFiles() {
 
 // ---------------- Menubar ----------------
 menubar = mountMenubar({
+    patternLibrary: openPhraseLibrary,
     new: async () => {
         const previous = currentSequence;
         if (previous && previous.toJSON(0) !== savedSnapshot) {

@@ -22,6 +22,7 @@ const ACTIONS = {
     'edit-paste':        'paste',
     'edit-delete':       'del',
 
+    'generate-library': 'patternLibrary',
     'generate-compose':   'composeTrack',
     'generate-variation': 'varyTrack',
     'generate-recompose': 'recomposeTrack',
