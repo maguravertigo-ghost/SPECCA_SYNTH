@@ -1,3 +1,4 @@
+import {rememberDialogControls} from './dialogSession.js';
 import {readNsf} from '../editor/nsf.js';
 export function chooseNsfImport({offsetTick=0}={}){
     return new Promise(resolve=>{
@@ -45,6 +46,7 @@ export function chooseNsfImport({offsetTick=0}={}){
         apply.onclick=()=>{if(!result)return;answer={trace:result,offsetTick:offset.value==='cursor'?offsetTick:0};dialog.close();};
         $('[data-cancel]').onclick=()=>dialog.close();
         dialog.addEventListener('close',()=>{closed=true;fileRequest++;worker?.terminate();dialog.remove();resolve(answer);},{once:true});
+        rememberDialogControls(dialog,'import-nsf',['[data-nsf-duration]','[data-nsf-offset]','[data-nsf-dpcm]']);
         document.body.append(dialog);dialog.showModal();
     });
 }

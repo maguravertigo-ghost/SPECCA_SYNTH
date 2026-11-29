@@ -1,3 +1,4 @@
+import {rememberDialogControls} from './dialogSession.js';
 import {askName, confirmAction} from './dialogs.js';
 import {readProjectLibrary, writeProjectLibrary, copyProjectEntry, projectCopyName} from '../editor/projectLibrary.js';
 
@@ -85,5 +86,6 @@ export function openProjectLibrary({onOpen, onRename, onDelete}) {
     for (const button of dialog.querySelectorAll('[data-close]')) button.onclick = () => { if (!busy) dialog.close(); };
     dialog.addEventListener('cancel', e => { if (busy) e.preventDefault(); });
     dialog.addEventListener('close', () => { dialog.remove(); previousFocus?.focus(); }, {once:true});
+    rememberDialogControls(dialog,'project-library',['input[type=search]']);
     document.body.append(dialog); render(); dialog.showModal(); search.focus();
 }

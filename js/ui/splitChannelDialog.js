@@ -1,3 +1,4 @@
+import {rememberDialogControls} from './dialogSession.js';
 import { splitGroups } from '../editor/channelSplit.js';
 export function chooseChannelSplit(sequence,channel) {
     const patterns=sequence.patterns.filter(p=>p.channel===channel.channel);
@@ -7,7 +8,7 @@ export function chooseChannelSplit(sequence,channel) {
         dialog.querySelector('[data-name]').textContent=channel.name||`Channel ${channel.channel+1}`;
         const select=dialog.querySelector('select'),button=dialog.querySelector('[value="split"]');
         const refresh=()=>{const groups=splitGroups(patterns,{mode:select.value,isDrum:channel.isDrum});button.disabled=groups.length<2;dialog.querySelector('[data-preview]').textContent=groups.length?`${groups.length} channel(s): ${groups.map(g=>g.name).join(', ')}`:'No notes to split.';};
-        select.addEventListener('change',refresh);refresh();
+        select.addEventListener('change',refresh);refresh();rememberDialogControls(dialog,'split-channel', ['[name=mode]']);refresh();
         dialog.addEventListener('close',()=>{const result=dialog.returnValue==='split'?select.value:null;dialog.remove();resolve(result);},{once:true});document.body.append(dialog);dialog.showModal();
     });
 }

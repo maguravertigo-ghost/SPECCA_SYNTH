@@ -1,3 +1,4 @@
+import {rememberDialogControls} from './dialogSession.js';
 import { CHIP_PRESETS, chipSettings } from '../editor/chiptune.js';
 import { getSynth } from '../core/synth.js';
 import { instrumentCatalog, instrumentFamily, instrumentLabel, sameInstrument } from '../editor/instruments.js';
@@ -6,7 +7,7 @@ export const getInstrumentCatalog = () => instrumentCatalog(getSynth()?.presetLi
 export const getInstrumentLabel = (channel) => instrumentLabel(channel, getInstrumentCatalog());
 
 // Shared by the Piano Roll picker and the Arranger channel dialog.
-export function mountInstrumentFields(root, current = {}, { allowComment = false } = {}) {
+export function mountInstrumentFields(root, current = {}, { allowComment = false, sessionKey = null } = {}) {
     root.classList.add('instrument-fields');
     root.innerHTML = `
         <label class="arr-field"><span>Category</span><select data-category>
@@ -96,6 +97,14 @@ export function mountInstrumentFields(root, current = {}, { allowComment = false
     bank.addEventListener('change', () => refreshFamilies());
     family.addEventListener('change', () => refreshPresets());
     refreshBanks(current);
+    preset.setAttribute('data-session-option-text','');
+    rememberDialogControls(root,sessionKey??`instrument-filters:${category.value}`,sessionKey?[
+        '[data-category]','[data-preset-search]','[data-bank]','[data-family]','[data-preset]',
+        '[data-chip-preset]','[data-chip-wave]',...['duty','attack','decay','sustain','release'].map(id=>`[data-chip-${id}]`)
+    ]:['[data-preset-search]','[data-bank]','[data-family]']);
+    if(!sessionKey&&!choices.some(p=>sameInstrument(p,current))){search.value='';refreshBanks(current);}
+    else if(!sessionKey)refreshPresets(current);
+    syncChipSliders();
     const read = () => {
         if (category.value === 'comment') return { kind: 'comment' };
         if (category.value === 'chip') {

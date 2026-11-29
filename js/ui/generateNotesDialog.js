@@ -1,3 +1,4 @@
+import {rememberDialogControls} from './dialogSession.js';
 import {phrasePatternNotes} from '../editor/phraseLibrary.js';
 import {createNotePreview} from './notePreview.js';
 import {readPhraseLibrary} from '../core/phraseLibraryStore.js';
@@ -97,6 +98,9 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
         dialog.querySelector('[data-manage]').onclick=async()=>{player.stop();await openPhraseLibrary();try{library=await readPhraseLibrary();libraryError='';}catch(error){libraryError=error.message;}if(dialog.open)refreshCollections();};
         form.addEventListener('submit',e=>{if(e.submitter?.value==='generate'&&fields.source.value==='library'&&!library.phrases.some(p=>p.id===fields.phrase.value))e.preventDefault();});
         refreshCollections();
+        rememberDialogControls(dialog,`pattern-generator:${isDrum?'drums':'melodic'}`,[
+            '[name=source]','[name=collection]','[name=role]','[name=phrase]','[name=pitch]',
+            '[name=tonic]','[name=mode]','[name=style]','[name=preset]','[name=section]','[name=operation]']);
         dialog.addEventListener('cancel',()=>player.stop());
         form.addEventListener('submit',()=>player.stop());
         dialog.addEventListener('close', () => {

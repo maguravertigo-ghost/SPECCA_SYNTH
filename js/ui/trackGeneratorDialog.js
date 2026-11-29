@@ -1,3 +1,4 @@
+import {rememberDialogControls} from './dialogSession.js';
 import {readPhraseLibrary} from '../core/phraseLibraryStore.js';
 import {openPhraseLibrary} from './phraseLibrary.js';
 import { importMidi } from '../editor/importMidi.js';
@@ -57,6 +58,11 @@ export async function openTrackGenerator(type) {
         };
         fields.sourceUse?.addEventListener('change', showMIDI);
         showMIDI();
+        rememberDialogControls(dialog,`track-generator:${type}`,[
+            '[name=style]','[name=mood]','[name=palette]','[name=groove]','[name=tonic]','[name=bars]','[name=bpm]',
+            '[name=sourceUse]','[name=development]','[name=libraryMode]','[name=libraryCollection]',
+            '[name=libraryRoles]','[name=libraryVariation]','[name=seed]','details']);
+        if(type==='compose')fields.libraryVariation.dispatchEvent(new Event('input',{bubbles:true}));
         let result = null;
         dialog.querySelector('[data-cancel]').addEventListener('click', () => dialog.close());
         const submit = form.querySelector('[type="submit"]');

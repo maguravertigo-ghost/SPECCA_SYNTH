@@ -684,7 +684,7 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
         `;
         document.body.appendChild(overlay);
 
-        const readInstrument = mountInstrumentFields(overlay.querySelector('#dlgInstrument'), existing ?? { isDrum: slot === 9 }, { allowComment: true });
+        const readInstrument = mountInstrumentFields(overlay.querySelector('#dlgInstrument'), existing ?? { isDrum: slot === 9 }, { allowComment: true,sessionKey:isExisting?null:'new-channel-instrument' });
         const updateCategory = () => { overlay.querySelector('#dlgVolField').hidden = readInstrument.category.value === 'comment'; };
         readInstrument.category.addEventListener('change', updateCategory); updateCategory();
         let chosenColor = existing?.color || COLORS[slot % COLORS.length];

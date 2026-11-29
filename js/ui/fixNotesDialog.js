@@ -1,3 +1,4 @@
+import {rememberDialogControls} from './dialogSession.js';
 import { TONICS } from '../editor/noteGenerator.js';
 import { planPitchRepair, suggestKey } from '../editor/noteRepair.js';
 
@@ -33,6 +34,7 @@ export function choosePitchFix({ notes, selected, beat }) {
         dialog.querySelector('[data-cancel]').addEventListener('click', () => dialog.close());
         dialog.addEventListener('close', () => { dialog.remove(); resolve(dialog.returnValue === 'fix' ? result : null); }, { once: true });
         form.addEventListener('change', preview);
+        rememberDialogControls(dialog,'fix-notes',['[name=scope]','[name=shift]']);
         preview(); document.body.append(dialog); dialog.showModal();
     });
 }

@@ -1,3 +1,4 @@
+import {rememberDialogControls,readDialogSession} from './dialogSession.js';
 import {getDrumSounds} from '../core/drumSounds.js';
 import {mappedVelocity} from '../editor/soundFontDrums.js';
 import {getInstrumentCatalog} from './instrumentFields.js';
@@ -12,7 +13,9 @@ export function openDrumSequencer({sequence,pattern,channel,onAudition,onSilence
         const kits=getInstrumentCatalog().filter(p=>p.isDrum);if(!kits.some(p=>sameInstrument(p,channel)))kits.unshift({...channel,name:channel.presetName||'Current kit'});
         kit.replaceChildren(...kits.map((p,i)=>new Option(`${p.name} · Program ${p.program+1} (MIDI ${p.program}) · Bank ${p.bankMSB??0}:${p.bankLSB??0}`,i)));
         kit.value=String(Math.max(0,kits.findIndex(p=>sameInstrument(p,channel))));bars.value=String(Math.min(8,Math.max(1,Math.ceil(pattern.lengthTicks/sequence.ticksPerBar))));
-        const rows=notesToDrumRows(pattern.notes,{timeDivision:sequence.timeDivision});
+        const savedDivision=readDialogSession('drum-sequencer')['[data-division]']?.[0]?.value;
+        if(['8','16','32'].includes(savedDivision))division.value=savedDivision;
+        const rows=notesToDrumRows(pattern.notes,{timeDivision:sequence.timeDivision,division:Number(division.value)});
         let timer=null,epoch=0,sounds=null,mapRequest=0,brush=null;
         const steps=()=>Math.ceil(Number(bars.value)*sequence.ticksPerBar/(sequence.timeDivision*4/Number(division.value)));
         const patch=()=>{const p=kits[Number(kit.value)];return {source:'soundfont',chip:null,isDrum:true,isGMGSDrum:p.isGMGSDrum??true,program:p.program??0,bankMSB:p.bankMSB??0,bankLSB:p.bankLSB??0,presetName:p.name};};
@@ -60,7 +63,7 @@ export function openDrumSequencer({sequence,pattern,channel,onAudition,onSilence
         $('[data-audition-sound]').onclick=()=>{if(!$('[data-note]').options.length)return;const key=Number($('[data-note]').value);hit(key,mappedVelocity(sounds?.find(s=>s.key===key)));};
         $('[data-add-all]').onclick=()=>{for(const sound of sounds??[])addSound(sound);render();};
         $('[data-repeat]').onclick=()=>{stop();const perBar=sequence.ticksPerBar/(sequence.timeDivision*4/Number(division.value));for(const row of rows){const first=[...row.steps].filter(s=>s<perBar);row.steps=new Set();for(let bar=0;bar<Number(bars.value);bar++)for(const step of first)row.steps.add(Math.round(step+bar*perBar));}render();};
-        let previousDivision=16;
+        let previousDivision=Number(division.value);
         division.onchange=()=>{stop();const ratio=Number(division.value)/previousDivision;for(const row of rows)row.steps=new Set([...row.steps].map(s=>Math.round(s*ratio)));previousDivision=Number(division.value);render();};bars.onchange=()=>{stop();render();};kit.onchange=()=>{stop();sounds=null;fillSounds();loadSounds();};
         $('[data-clear]').onclick=()=>{stop();for(const row of rows)row.steps.clear();render();};
         $('[data-add]').onclick=()=>{if(!$('[data-note]').options.length)return;const key=Number($('[data-note]').value);addSound(sounds?.find(s=>s.key===key)??{key,name:`Note ${key}`});render();};
@@ -72,6 +75,7 @@ export function openDrumSequencer({sequence,pattern,channel,onAudition,onSilence
         $('[data-cancel]').onclick=()=>dialog.close('cancel');
         $('[data-send]').onclick=()=>dialog.close('send');
         dialog.addEventListener('close',()=>{stop();mapRequest++;window.removeEventListener('pointerup',endBrush);window.removeEventListener('pointercancel',endBrush);window.removeEventListener('blur',endBrush);const result=dialog.returnValue==='send'?{notes:drumMatrixNotes(rows,{bars:Number(bars.value),ticksPerBar:sequence.ticksPerBar,timeDivision:sequence.timeDivision,division:Number(division.value)}),patch:patch(),lengthTicks:Number(bars.value)*sequence.ticksPerBar,replace:$('[data-operation]').value==='replace'}:null;dialog.remove();resolve(result);},{once:true});
+        rememberDialogControls(dialog,'drum-sequencer',['[data-division]','[data-sound-search]','[data-all-keys]','[data-operation]']);
         document.body.append(dialog);render();dialog.showModal();kit.focus();fillSounds();loadSounds();
     });
 }
