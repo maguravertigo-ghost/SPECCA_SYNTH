@@ -1436,3 +1436,33 @@ body .log-box { -webkit-user-select:none; user-select:none; }
 .track-generator .generator-library { min-inline-size:0; }
 .track-generator select { text-overflow:ellipsis; }
 @media(max-width:480px) { .pattern-generator .arr-field { grid-template-columns:1fr; gap:4px; } .pattern-generator .arr-dialog-body { padding:12px; } }
+/* Shared form controls must shrink below their native select/input content width.
+   Otherwise an intrinsic-width instrument group expands beyond its dialog. */
+.arr-field { min-width:0; }
+.arr-field > select,
+.arr-field > input:not([type="checkbox"]):not([type="radio"]) { flex:1 1 0; min-width:0; width:0; max-width:100%; }
+.arr-field > select { text-overflow:ellipsis; }
+.instrument-fields { display:flex; flex-direction:column; gap:10px; min-width:0; max-width:100%; }
+.instrument-fields > * { min-width:0; }
+.instrument-fields [data-chip-panel] { display:flex; flex-direction:column; gap:10px; }
+.instrument-fields .preset-number-help { margin:0; overflow-wrap:anywhere; }
+.instrument-fields input[type="search"] { background:var(--panel-2); color:var(--text); border:1px solid var(--border-hl); border-radius:4px; padding:4px 8px; font:inherit; }
+.channel-dialog { width:min(620px,100%); max-height:calc(100dvh - 40px); display:flex; flex-direction:column; }
+.channel-dialog .arr-dialog-body { overflow-y:auto; min-height:0; }
+.channel-dialog .arr-dialog-title,.channel-dialog .arr-dialog-footer { flex-shrink:0; }
+.channel-dialog .arr-dialog-footer { padding:10px 16px; border-top:1px solid var(--border); flex-wrap:wrap; }
+.app-dialog { max-height:calc(100dvh - 24px); overflow-y:auto; }
+@media(max-width:480px) {
+    .instrument-fields .arr-field { flex-direction:column; align-items:stretch; gap:4px; }
+    .instrument-fields .arr-field > span:first-child { width:auto; }
+    .instrument-fields .arr-field > select,.instrument-fields .arr-field > input { width:100%; flex-basis:auto; }
+}
+/* Grid-based pattern-generator controls need their full grid-column width. */
+.pattern-generator .arr-field > select,.pattern-generator .arr-field > input { width:100%; }
+.phrase-library-content > div { min-width:0; }
+.phrase-library-content > div > label { display:flex; align-items:center; gap:8px; min-width:0; }
+.phrase-library-content [data-source] { flex:1 1 0; width:0; min-width:0; text-overflow:ellipsis; }
+.timestamp-fields { min-width:0; }
+.timestamp-fields label { min-width:0; flex:1 1 0; overflow-wrap:anywhere; }
+.timestamp-fields input { width:100%; min-width:0; }
+@media(max-width:800px) { .phrase-library-content { grid-template-columns:minmax(0,1fr); } }

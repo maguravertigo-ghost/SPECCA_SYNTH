@@ -7,6 +7,7 @@ export const getInstrumentLabel = (channel) => instrumentLabel(channel, getInstr
 
 // Shared by the Piano Roll picker and the Arranger channel dialog.
 export function mountInstrumentFields(root, current = {}, { allowComment = false } = {}) {
+    root.classList.add('instrument-fields');
     root.innerHTML = `
         <label class="arr-field"><span>Category</span><select data-category>
             <option value="chip">Chiptune Synth</option><option value="melodic">SoundFont instruments</option><option value="drums">Drums</option>
@@ -16,7 +17,7 @@ export function mountInstrumentFields(root, current = {}, { allowComment = false
         <label class="arr-field" data-family-row><span>Class</span><select data-family></select></label>
         <label class="arr-field" data-preset-row><span data-preset-label>Preset</span><select data-preset></select></label>
     `;
-    const searchRow=document.createElement('label');searchRow.className='arr-field';searchRow.innerHTML='<span>Search presets (all banks / classes)</span><input type="search" data-preset-search placeholder="Name or program number…">';root.querySelector('[data-bank-row]').before(searchRow);
+    const searchRow=document.createElement('label');searchRow.className='arr-field';searchRow.innerHTML='<span title="Search all banks and classes">Search presets</span><input type="search" data-preset-search placeholder="Name or program number…">';root.querySelector('[data-bank-row]').before(searchRow);
     const search=searchRow.querySelector('input');
     const help=document.createElement('p');help.className='muted preset-number-help';help.textContent='Choose the preset by name. Program 1–128 is the instrument number (MIDI stores 0–127). Bank MSB:LSB selects a variation, not the program. Gaps mean this SoundFont has no preset at that address. All banks / All classes show the full category.';root.append(help);
     const chipPanel = document.createElement('div');

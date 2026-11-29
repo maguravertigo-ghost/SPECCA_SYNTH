@@ -656,7 +656,7 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
         const overlay = document.createElement('div');
         overlay.className = 'arr-dialog-overlay';
         overlay.innerHTML = `
-            <div class="arr-dialog-box">
+            <div class="arr-dialog-box channel-dialog" role="dialog" aria-modal="true" aria-label="${isExisting ? 'Channel' : 'New Channel'}">
                 <div class="arr-dialog-title">${isExisting ? 'Channel' : 'New Channel'}</div>
                 <div class="arr-dialog-body">
                     <label class="arr-field">
