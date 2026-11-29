@@ -106,3 +106,19 @@ export function libraryPhraseBar(phrase,{bar=0,tonic=0,mode='major',degree=0,rol
     }
     return notes;
 }
+
+// Preserve phrase timing, articulation and velocity; repeat/clip to the pattern.
+export function phrasePatternNotes(phrase,{lengthTicks,timeDivision,transpose=0}={}) {
+    if(!Number.isFinite(lengthTicks)||lengthTicks<1||!Number.isFinite(timeDivision)||timeDivision<=0)return [];
+    const cycle=phrase.bars*phrase.beatsPerBar*timeDivision;
+    if(!Number.isFinite(cycle)||cycle<=0)return [];
+    const notes=[];
+    for(let offset=0;offset<lengthTicks;offset+=cycle){
+        for(const n of phrase.notes){
+            const tick=Math.round(offset+n.beat*timeDivision);
+            if(tick>=lengthTicks)continue;
+            notes.push({key:Math.max(0,Math.min(127,n.key+transpose)),tick,dur:Math.max(1,Math.min(lengthTicks-tick,Math.round(n.duration*timeDivision))),vel:n.velocity});
+        }
+    }
+    return notes.sort((a,b)=>a.tick-b.tick||a.key-b.key);
+}

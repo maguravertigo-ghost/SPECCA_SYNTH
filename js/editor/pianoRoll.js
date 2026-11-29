@@ -1,3 +1,4 @@
+import {phrasePatternNotes} from './phraseLibrary.js';
 import {openDrumSequencer} from '../ui/drumSequencer.js';
 import {prepareAudio,createAudioFollower} from '../core/audioTracks.js';
 import {getAudioContext,getAudioOutput} from '../core/synth.js';
@@ -1125,7 +1126,8 @@ export function mountPianoRoll(rootEl, opts = {}) {
             defaults: generationDefaults[kind] });
         if (!choice || getSeq() !== seq || getPattern() !== pattern || getChannelInfo() !== channel) return;
         generationDefaults[kind] = choice;
-        const notes = generatePatternNotes({ ...choice, isDrum: channel.isDrum,
+        const transpose=choice.source==='library'&&choice.pitch==='transpose'&&!channel.isDrum?((choice.tonic-choice.phrase.tonic+18)%12)-6:0;
+        const notes = choice.source==='library' ? phrasePatternNotes(choice.phrase,{lengthTicks:pattern.lengthTicks,timeDivision:seq.timeDivision,transpose}) : generatePatternNotes({ ...choice, isDrum: channel.isDrum,
             lengthTicks: pattern.lengthTicks, ticksPerBar: seq.ticksPerBar, stepsPerBar: seq.stepsPerBar });
         if (!notes.length) return;
         if (choice.replace) pattern.notes = [];
