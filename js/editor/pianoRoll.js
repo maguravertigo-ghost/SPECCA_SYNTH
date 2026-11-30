@@ -1,3 +1,4 @@
+import {ghostNotesBelow} from './ghostNotes.js';
 import {isTransportSpace} from '../ui/transportShortcuts.js';
 import {phrasePatternNotes} from './phraseLibrary.js';
 import {openDrumSequencer} from '../ui/drumSequencer.js';
@@ -74,6 +75,7 @@ export function mountPianoRoll(rootEl, opts = {}) {
                     <input id="prPatternBars" type="number" min="1" max="1024" step="1" aria-label="Pattern length in bars">
                 </label>
                 <button id="prDeletePattern" class="pr-t-btn" type="button" title="Delete pattern and all its clips">Delete pattern</button>
+                <button id="prGhost" class="pr-t-btn" type="button" aria-pressed="false" title="Show notes from the channel immediately below, aligned to this clip. Visual only; MIX controls playback separately.">Ghost</button>
                 <button id="prKeyboard" class="pr-t-btn" type="button" aria-pressed="false" title="Play the current sound with mouse or computer keyboard">▥ Piano</button>
                 <button id="prAudioEffects" class="pr-t-btn" type="button" title="Shared audio effect parameters">Audio FX…</button>
                 <button id="prEffects" class="pr-t-btn" type="button" aria-pressed="false">Automation</button>
@@ -181,6 +183,16 @@ export function mountPianoRoll(rootEl, opts = {}) {
     const getChannelInfo = () => getSeq()?.channels.find(c => c.channel === getChannel());
     const isComment = () => getChannelInfo()?.kind === 'comment';
     const getPattern = () => getChannelPattern?.(getChannel()) ?? null;
+    let ghostEnabled=false,ghostLayer={channel:null,notes:[]};
+    const updateGhost=()=>{
+        ghostLayer=ghostEnabled?ghostNotesBelow(getSeq(),getPattern(),state):{channel:null,notes:[]};
+        if(ghostEnabled&&!ghostLayer.channel)ghostEnabled=false;
+        const button=$('#prGhost');button.classList.toggle('active',ghostEnabled);button.setAttribute('aria-pressed',String(ghostEnabled));
+        button.title=ghostLayer.message??'Show notes from the channel immediately below. Visual only; MIX controls playback separately.';
+        canvas.dataset.ghostChannel=ghostEnabled&&ghostLayer.channel?String(ghostLayer.channel.channel):'';
+        canvas.dataset.ghostNotes=String(ghostEnabled?ghostLayer.notes.length:0);dirty=true;
+    };
+    $('#prGhost').addEventListener('click',()=>{ghostEnabled=!ghostEnabled;updateGhost();$('#prEditStatus').textContent=ghostLayer.message??'Ghost off';});
     const getTimeDiv = () => getSeq()?.timeDivision || 480;
     const snapQuantum = (altKey = false) => {
         const mode = altKey ? 'free' : $('#prSnap').value;
@@ -201,7 +213,7 @@ export function mountPianoRoll(rootEl, opts = {}) {
         const isDrum = !!channel?.isDrum;
         let pitchMin = isDrum ? 27 : 0;
         let pitchMax = isDrum ? 87 : 127;
-        if (isDrum) for (const note of getPattern()?.notes ?? []) {
+        if (isDrum) for (const note of [...(getPattern()?.notes ?? []),...(ghostEnabled?ghostLayer.notes:[])]) {
             pitchMin = Math.min(pitchMin, note.key);
             pitchMax = Math.max(pitchMax, note.key);
         }
@@ -338,6 +350,17 @@ export function mountPianoRoll(rootEl, opts = {}) {
             ctx.stroke();
         }
 
+        // Reference notes are drawn first, never hit-tested, selected or exported.
+        if(ghostEnabled){
+            ctx.save();ctx.globalAlpha=.22;ctx.fillStyle=ghostLayer.channel?.color||'#a0b7da';ctx.strokeStyle='#cbd7ea';
+            for(const n of ghostLayer.notes){
+                const row=ps.indexOf(n.key);if(row<0)continue;
+                const x=stepToX(n.tick/stepTicks()),y=rowToY(row),nw=n.dur/stepTicks()*cw;
+                if(y+ROW_H<HEADER_H||y>h||x+nw<LABEL_W||x>w)continue;
+                ctx.fillRect(x+1,y+1,Math.max(1,nw-2),ROW_H-2);ctx.strokeRect(x+.5,y+.5,Math.max(1,nw-1),ROW_H-1);
+            }
+            ctx.restore();
+        }
         // Notes (только активный канал)
         const p = getPattern();
         const chn = getChannel();
@@ -355,7 +378,9 @@ export function mountPianoRoll(rootEl, opts = {}) {
                 if (x + nw < LABEL_W || x > w) continue;
                 const selected = state.selection.has(n);
                 ctx.fillStyle = selected ? '#e35b5b' : layerColor;   // красный
+                ctx.globalAlpha=.75;
                 ctx.fillRect(x + 1, y + 1, Math.max(1, nw - 2), ROW_H - 2);
+                ctx.globalAlpha=1;
                 ctx.strokeStyle = selected ? '#fff' : 'rgba(0,0,0,0.55)';
                 ctx.lineWidth = 1;
                 ctx.strokeRect(x + 0.5, y + 0.5, nw - 1, ROW_H - 1);
@@ -1078,6 +1103,7 @@ export function mountPianoRoll(rootEl, opts = {}) {
         onError: error => { $('#prEditStatus').textContent = error.message; },
     });
     const refreshHeader = () => {
+        updateGhost();
         manualKeyboard.refresh();
         automationEditor.refresh();
         const channel = getChannelInfo();
@@ -1106,6 +1132,8 @@ export function mountPianoRoll(rootEl, opts = {}) {
         $('#prDeletePattern').disabled = !pattern;
         $('#prAudioEffects').hidden = comment;
         $('#prEffects').hidden = comment;
+        $('#prGhost').hidden=comment;
+        $('#prGhost').disabled=!pattern;
         $('#prGenerate').hidden = comment;
         $('#prGenerate').disabled = !pattern;
         $('#prDrumSequencer').hidden = comment || !channel?.isDrum;
@@ -1466,8 +1494,10 @@ export function mountPianoRoll(rootEl, opts = {}) {
             state.channel = channel;
             state.placementId = placement?.id ?? null;
             state.anchorTick = placement?.startTick ?? 0;
+            updateGhost();
             const info=getChannelInfo();
             $('#prEditStatus').textContent=info?.nsfSource ? 'NSF: editable notes on the grid. Fade automation controls volume; it does not replace notes.' : '';
+            if(ghostLayer.message)$('#prEditStatus').textContent=ghostLayer.message;
         },
         refreshChannelMute,
         refreshAudio: scheduleHotReload,
