@@ -1,3 +1,4 @@
+import {installNumericInputs} from './ui/numericInputs.js';
 import {openPhraseLibrary} from './ui/phraseLibrary.js';
 import {readProjectLibrary,writeProjectLibrary} from './editor/projectLibrary.js';
 import {openProjectLibrary} from './ui/projectLibrary.js';
@@ -32,6 +33,7 @@ import { openProjectSettings } from './ui/projectSettings.js';
 import { mountArranger } from './ui/arrangerView.js';
 
 wireGlobalErrorHandlers();
+installNumericInputs();
 // Keep the OS context menu out of the studio, but preserve it for real text editing.
 document.addEventListener('contextmenu', event => {
     if (!event.target.closest?.('input[type="text"], input[type="number"], textarea, [contenteditable="true"]')) event.preventDefault();
@@ -134,7 +136,7 @@ function mountQuickTempo() {
     const close = () => { toggle.setAttribute('aria-expanded', 'false'); panel.hidden = true; };
     toggle.addEventListener('click', () => {
         if (!panel.hidden) { close(); return; }
-        field.value = currentSequence?.tempo ?? 120; range.value = field.value;
+        field.value = Number((currentSequence?.tempo ?? 120).toFixed(2)); range.value = field.value;
         panel.hidden = false; toggle.setAttribute('aria-expanded', 'true'); field.focus(); field.select();
     });
     field.addEventListener('input', () => { if (field.validity.valid) range.value = field.value; });

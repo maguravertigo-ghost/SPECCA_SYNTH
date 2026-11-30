@@ -1,3 +1,4 @@
+import {boundedNumber} from '../core/numeric.js';
 // Procedural PCM voices rendered by the existing SoundFont voice engine.
 export const CHIP_PRESETS = {
     lead: { name:'Chip Lead', wave:'pulse', duty:.5, attack:.005, decay:.12, sustain:.7, release:.08 },
@@ -11,8 +12,8 @@ export function chipSettings(input={}) {
     const out={...defaults,...input};
     out.noiseKeyTrack=out.noiseKeyTrack===true;
     out.wave=['pulse','triangle','noise'].includes(out.wave)?out.wave:'pulse';
-    for(const [key,min,max] of [['attack',.001,4],['decay',.005,4],['sustain',0,1],['release',.005,4],['duty',.05,.95],['transpose',-36,36],['fine',-100,100],['pitchAmount',-48,48],['pitchTime',.005,2],['cutoff',40,20000],['resonance',0,18]]) {
-        out[key]=Number.isFinite(out[key])?Math.max(min,Math.min(max,out[key])):defaults[key];
+    for(const [key,min,max,step] of [['attack',.001,4,.001],['decay',.005,4,.001],['sustain',0,1,.001],['release',.005,4,.001],['duty',.05,.95,.001],['transpose',-36,36,1],['fine',-100,100,1],['pitchAmount',-48,48,.1],['pitchTime',.005,2,.001],['cutoff',40,20000,1],['resonance',0,18,.1]]) {
+        out[key]=boundedNumber(Number.isFinite(out[key])?out[key]:defaults[key],{min,max,step,fallback:defaults[key]});
     }
     out.duty=Math.round(out.duty*1000)/1000;
     out.transpose=Math.round(out.transpose);

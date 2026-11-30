@@ -14,15 +14,15 @@ export function openProjectSettings({ initial = {}, title = 'Project Settings', 
                 </label>
                 <label class="pr-num" style="justify-content:space-between">
                     <span>BPM</span>
-                    <input id="psBpm" type="number" min="20" max="400" step="0.01" value="${initial.bpm ?? 120}">
+                    <input id="psBpm" type="number" min="4" max="1000" step="0.01" required value="${Number((initial.bpm ?? 120).toFixed(2))}">
                 </label>
                 <label class="pr-num" style="justify-content:space-between">
                     <span>Bars per new pattern</span>
-                    <input id="psBars" type="number" min="1" max="32" value="${initial.bars ?? 4}">
+                    <input id="psBars" type="number" min="1" max="1024" step="1" value="${initial.bars ?? 4}">
                 </label>
                 <label class="pr-num" style="justify-content:space-between">
                     <span>Steps / bar</span>
-                    <input id="psSteps" type="number" min="1" max="16" value="${initial.steps ?? 4}">
+                    <input id="psSteps" type="number" min="1" max="256" step="1" value="${initial.steps ?? 16}">
                 </label>
                 ${onSoundFont ? '<div class="pr-num" style="justify-content:space-between"><span>Playback SoundFont</span><button type="button" class="btn" id="psSoundFont">Choose / change…</button></div>' : ''}
             </div>
@@ -42,9 +42,9 @@ export function openProjectSettings({ initial = {}, title = 'Project Settings', 
     overlay.querySelector('#psOk').addEventListener('click', () => {
         const data = {
             name:  overlay.querySelector('#psName').value.trim()  || 'Untitled',
-            bpm:   Math.max(20, Math.min(400, Number(overlay.querySelector('#psBpm').value)  || 120)),
-            bars:  Math.max(1,  Math.min(32,  Number(overlay.querySelector('#psBars').value) || 4)),
-            steps: Math.max(1,  Math.min(16,  Number(overlay.querySelector('#psSteps').value)|| 4)),
+            bpm:   Math.max(4, Math.min(1000, Number(overlay.querySelector('#psBpm').value)  || 120)),
+            bars:  Math.max(1,  Math.min(1024,  Math.round(Number(overlay.querySelector('#psBars').value)) || 4)),
+            steps: Math.max(1,  Math.min(256,  Math.round(Number(overlay.querySelector('#psSteps').value))|| 16)),
         };
         close();
         try { onApply?.(data); }
