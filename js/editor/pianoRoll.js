@@ -1,3 +1,4 @@
+import {isTransportSpace} from '../ui/transportShortcuts.js';
 import {phrasePatternNotes} from './phraseLibrary.js';
 import {openDrumSequencer} from '../ui/drumSequencer.js';
 import {prepareAudio,createAudioFollower} from '../core/audioTracks.js';
@@ -113,7 +114,7 @@ export function mountPianoRoll(rootEl, opts = {}) {
                 <textarea id="prCommentText" rows="6" maxlength="4000" placeholder="Write a cue for this section…"></textarea>
                 <p>Shown on the pattern’s clips in the arrangement. Not played or exported to MIDI.</p>
             </section>
-            <div class="pr-canvas-wrap"><canvas id="prCanvas" tabindex="0" aria-label="Piano roll. Click its ruler to position playback or paste."></canvas></div>
+            <div class="pr-canvas-wrap"><canvas id="prCanvas" tabindex="0" aria-label="Piano roll. Click the left note strip to audition; click the ruler to position playback or paste."></canvas></div>
             <div id="prKeyboardHost"></div>
             <div id="prEditStatus" class="pr-edit-status" role="status">Ctrl/Cmd+C, X, V · Click the ruler to position playback or paste</div>
             <div class="pr-scrollbar hidden" id="prScrollBar">
@@ -416,6 +417,7 @@ export function mountPianoRoll(rootEl, opts = {}) {
                 ctx.fillRect(0, y, LABEL_W - 1, ROW_H);
                 ctx.fillStyle = '#d8d8e0';
             }
+            if(labelPreview?.key===ps[row]){ctx.fillStyle='#294d69';ctx.fillRect(0,y,LABEL_W-1,ROW_H);ctx.fillStyle='#fff';}
             ctx.fillText(pitchLabel(ps[row]), 6, y + ROW_H / 2);
             ctx.strokeStyle = 'rgba(0,0,0,0.6)';
             ctx.beginPath();
@@ -649,6 +651,7 @@ export function mountPianoRoll(rootEl, opts = {}) {
 
     const stop = (rewind = true) => {
         audioFollower?.stop();
+        stopLabelPreview();
         manualKeyboard?.flush();
         recordLastLocal = null;
         playbackRequest++;
@@ -668,7 +671,7 @@ export function mountPianoRoll(rootEl, opts = {}) {
     };
 
     const togglePlay = async () => {
-        if (state.playing) {
+        if (state.playing || state.loading) {
             stop(false);
         } else {
             await play();
@@ -739,11 +742,31 @@ export function mountPianoRoll(rootEl, opts = {}) {
         };
     };
 
+    let labelPreview=null;
+    const stopLabelPreview=()=>{if(labelPreview){labelPreview.ended=true;clearTimeout(labelPreview.timer);labelPreview.release?.();labelPreview=null;dirty=true;}};
+    const releaseLabelPreview=()=>{
+        const token=labelPreview;if(!token)return;token.pointerReleased=true;
+        if(token.release)token.timer=setTimeout(()=>{if(labelPreview===token)stopLabelPreview();},Math.max(0,140-(performance.now()-token.startedAt)));
+    };
+    const startLabelPreview=async(key,pointerId)=>{
+        stopLabelPreview();const sequence=getSeq(),channel=getChannelInfo();
+        if(!channel||isComment())return;
+        const token={key,pointerId,ended:false,release:null};labelPreview=token;dirty=true;
+        try{token.release=await startManualVoice(sequence,channel,key,100,()=>!token.ended&&state.visible&&getSeq()===sequence&&getChannelInfo()===channel);
+            if(token.ended)token.release?.();
+            else{token.startedAt=performance.now();if(token.pointerReleased)releaseLabelPreview();}
+        }catch(error){if(!token.ended)$('#prEditStatus').textContent=`Note preview: ${error.message}`;if(labelPreview===token)stopLabelPreview();}
+    };
     const onPointerDown = (e) => {
         const rect = canvas.getBoundingClientRect();
         const mx = e.clientX - rect.left;
         const my = e.clientY - rect.top;
-        if (mx < LABEL_W) return;
+        if (mx < LABEL_W) {
+            if(e.button===0&&my>=HEADER_H&&state.visible&&!rootEl.inert){
+                const key=pitches()[yToRow(my)];if(key!==undefined){e.preventDefault();canvas.focus({preventScroll:true});canvas.setPointerCapture(e.pointerId);startLabelPreview(key,e.pointerId);}
+            }
+            return;
+        }
         canvas.focus({ preventScroll: true });
         if (my < HEADER_H) {
             if (e.button === 0) {
@@ -834,6 +857,11 @@ export function mountPianoRoll(rootEl, opts = {}) {
         const mx = e.clientX - rect.left;
         const my = e.clientY - rect.top;
 
+        if(labelPreview&&!labelPreview.pointerReleased){
+            if(mx>=0&&mx<LABEL_W&&my>=HEADER_H&&my<rect.height){const key=pitches()[yToRow(my)];if(key!==undefined&&key!==labelPreview.key)startLabelPreview(key,e.pointerId);}
+            else stopLabelPreview();
+            return;
+        }
         if (state.rect) {
             state.rect.x1 = clampX(mx);
             state.rect.y1 = clampY(my);
@@ -921,6 +949,7 @@ export function mountPianoRoll(rootEl, opts = {}) {
     };
 
     const onPointerUp = () => {
+        releaseLabelPreview();
         if (state.rect) { finishRect(); return; }
         if (state.drag?.moved) scheduleHotReload();
         if (state.drag) onEdit?.();
@@ -1322,6 +1351,9 @@ export function mountPianoRoll(rootEl, opts = {}) {
     canvas.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel',stopLabelPreview);
+    window.addEventListener('blur',stopLabelPreview);
+    document.addEventListener('visibilitychange',stopLabelPreview);
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('wheel', onWheel, { passive: false });
 
@@ -1380,6 +1412,7 @@ export function mountPianoRoll(rootEl, opts = {}) {
         const active = document.activeElement;
         if (isComment() || !state.visible || rootEl.inert || pickerEl?.open || document.querySelector('dialog[open], .pr-picker-overlay:not(.hidden), .arr-dialog-overlay') ||
             active?.closest('input, textarea, select, .automation-editor, [contenteditable="true"]')) return;
+        if(isTransportSpace(e)){e.preventDefault();togglePlay();return;}
         const action = (e.ctrlKey || e.metaKey) && !e.altKey
             ? shortcuts[e.code] ?? shortcuts[`Key${e.key.toUpperCase()}`]
             : (e.key === 'Delete' || e.key === 'Backspace') && 'delete';
@@ -1427,6 +1460,7 @@ export function mountPianoRoll(rootEl, opts = {}) {
 		root: rootEl,
         getChannel: () => state.channel,
         setChannel(channel, placement) {
+            stopLabelPreview();
             manualKeyboard?.flush();
             recordLastLocal = null;
             state.channel = channel;
@@ -1455,10 +1489,14 @@ export function mountPianoRoll(rootEl, opts = {}) {
             canvas.removeEventListener('pointerdown', onPointerDown);
             window.removeEventListener('pointermove', onPointerMove);
             window.removeEventListener('pointerup', onPointerUp);
+            window.removeEventListener('pointercancel',stopLabelPreview);
+            window.removeEventListener('blur',stopLabelPreview);
+            document.removeEventListener('visibilitychange',stopLabelPreview);
+            stopLabelPreview();
             canvas.removeEventListener('wheel', onWheel);
             window.removeEventListener('resize', resizeCanvas);
             pickerEl?.remove();
         },
-        setVisible(v) { if (!v) manualKeyboard?.flush(); state.visible = v; manualKeyboard?.refresh(); },
+        setVisible(v) { if (!v) {stopLabelPreview();manualKeyboard?.flush();} state.visible = v; manualKeyboard?.refresh(); },
     };
 }

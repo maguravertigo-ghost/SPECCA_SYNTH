@@ -1,3 +1,4 @@
+import {isTransportSpace} from './transportShortcuts.js';
 import {renderTempoLane} from './tempoLane.js';
 import {formatPlayheadTime,parsePlayheadTime,snapPlayheadTick} from '../editor/playhead.js';
 import {audioEnd, timelineId, formatTimestamp, layoutMarkers, wavePath} from '../editor/timeline.js';
@@ -1149,15 +1150,16 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
     // ==================================================================
     document.addEventListener('keydown', (e) => {
         if (!state.visible || rootEl.inert || document.querySelector('dialog[open], .arr-dialog-overlay, .pr-picker-overlay:not(.hidden)')) return;
-        const active = document.activeElement;
-        if (active && ['INPUT', 'TEXTAREA', 'SELECT', 'BUTTON'].includes(active.tagName)) return;
-
-        if (e.key === ' ') {
+        if (isTransportSpace(e)) {
             e.preventDefault();
             const seq = getSequencer?.();
-            if (seq && loadedSequence === getSeq() && !seq.paused && !seq.isFinished) pause();
+            if (loading || (seq && loadedSequence === getSeq() && !seq.paused && !seq.isFinished)) pause();
             else play();
-        } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+            return;
+        }
+        const active = document.activeElement;
+        if (active?.closest('input,textarea,select,button,[contenteditable]') || e.defaultPrevented) return;
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
             e.preventDefault();
             seekTick(state.cursorTick + (e.key === 'ArrowLeft' ? -tpb() : tpb()), true);
         }
