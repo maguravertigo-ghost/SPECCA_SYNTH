@@ -472,10 +472,10 @@ menubar = mountMenubar({
 
     undo: () => restoreEdit('undo'),
     redo: () => restoreEdit('redo'),
-    cut: () => pianoRoll?.editNotes('cut'),
-    copy: () => pianoRoll?.editNotes('copy'),
-    paste: () => pianoRoll?.editNotes('paste'),
-    del: () => pianoRoll?.editNotes('delete'),
+    cut: () => arrangerView?.editClips('cut') || pianoRoll?.editNotes('cut'),
+    copy: () => arrangerView?.editClips('copy') || pianoRoll?.editNotes('copy'),
+    paste: () => arrangerView?.editClips('paste') || pianoRoll?.editNotes('paste'),
+    del: () => arrangerView?.editClips('delete') || pianoRoll?.editNotes('delete'),
 
     openPlayer: () => playerOverlay?.open(),
     savePlaylist: () => {

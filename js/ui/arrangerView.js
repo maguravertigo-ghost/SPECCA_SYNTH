@@ -1,3 +1,4 @@
+import {copyArrangement,pasteArrangement,toggleChannelSolo} from '../editor/arrangementClipboard.js';
 import {isTransportSpace} from './transportShortcuts.js';
 import {renderTempoLane} from './tempoLane.js';
 import {formatPlayheadTime,parsePlayheadTime,snapPlayheadTick} from '../editor/playhead.js';
@@ -195,6 +196,22 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
             reloadTimer = setTimeout(() => play(true), 100);
         } else if (loading) reloadPending = true;
     };
+    let selectedClips=new Set(),clipClipboard=null,selectionBox=null,selectionSequence=null;
+    const solos={get:sequence=>{
+        const data=sequence?.arrangerSolo;
+        return data&&Number.isInteger(data.channel)&&Array.isArray(data.mutes)?{channel:data.channel,mutes:new Map(data.mutes)}:null;
+    },set:(sequence,value)=>{sequence.arrangerSolo=value?{channel:value.channel,mutes:[...value.mutes]}:null;}};
+    const toggleSolo=channel=>{const song=getSeq();solos.set(song,toggleChannelSolo(song,channel,solos.get(song)));for(const c of song.channels)if(loadedSequence===song)applyChannelVolume(c);edit();setStatus(solos.get(song)?'Solo enabled · other channels muted':'Solo off · previous mute settings restored');};
+    const syncClipSelection=()=>{for(const el of rows.querySelectorAll('[data-placement],[data-audio-clip]'))el.classList.toggle('selected',selectedClips.has(el.dataset.placement??el.dataset.audioClip));};
+    const editClips=action=>{
+        if(!state.visible||rootEl.inert||document.querySelector('dialog[open],.arr-dialog-overlay'))return false;
+        const song=getSeq();if(selectionSequence!==song){selectedClips.clear();selectionSequence=song;}
+        if(action==='all'){selectedClips=new Set([...song.arrangement,...song.audioClips].map(c=>c.id));syncClipSelection();return true;}
+        if(action==='copy'||action==='cut'){const copy=copyArrangement(song,selectedClips);if(!copy)return true;clipClipboard=copy;setStatus(`Copied ${selectedClips.size} clips`);}
+        if(action==='delete'||action==='cut'){song.arrangement=song.arrangement.filter(c=>!selectedClips.has(c.id));song.audioClips=song.audioClips.filter(c=>!selectedClips.has(c.id));selectedClips.clear();state.selectedPlacement=null;edit();}
+        if(action==='paste'&&clipClipboard){selectedClips=new Set(pasteArrangement(song,clipClipboard,Math.max(0,Math.round(state.cursorTick/tpb())*tpb())));edit();setStatus(`Pasted ${selectedClips.size} clips at playhead`);}
+        syncClipSelection();return true;
+    };
     const edit = (audible = true) => { onEdit?.(); if (audible) updatePlayback(); markDirty(); };
     const isCommentChannel = channel => getSeq()?.channels.find(c => c.channel === channel)?.kind === 'comment';
 
@@ -254,12 +271,13 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
     }
     function openAudioMenu(info){
         const song=getSeq();
-        actionMenu(info.name,[['Edit name / start time…',()=>editAudioChannel(info.channel)],['Download source WAV…',async()=>{
+        actionMenu(info.name,[[solos.get(song)?.channel===info.channel?'✓ Play as solo':'Play as solo',()=>toggleSolo(info.channel)],['Edit name / start time…',()=>editAudioChannel(info.channel)],['Download source WAV…',async()=>{
             try{const clip=song.audioClips.find(c=>c.channel===info.channel),asset=song.audioAssets.find(a=>a.id===clip?.assetId);if(!asset)return;
                 const file=await getAudioAssetFile(asset),url=URL.createObjectURL(file),link=document.createElement('a');link.href=url;link.download=asset.name.replace(/[<>:"/\\|?*\u0000-\u001f]/g,'_');link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
             }catch(error){setStatus(error.message);}
         }],['Replace / relink WAV…',()=>{relinkChannel=info;$('#arrWavFile').click();}],['Mixer…',()=>onMixer?.()],['Clone audio channel',()=>{haltPlayback();song.cloneChannel(info.channel);edit();}],['Move up',()=>{song.moveChannel(info.channel,-1);edit(false);}],['Move down',()=>{song.moveChannel(info.channel,1);edit(false);}],['Delete audio channel',async()=>{
             if(!await confirmAction('Delete audio channel',`Delete ${info.name} and its audio clip?`)||song!==getSeq())return;
+            if(solos.get(song)?.channel===info.channel)toggleSolo(info.channel);
             haltPlayback();song.channels=song.channels.filter(c=>c!==info);song.channelOrder=song.channelOrder.filter(id=>id!==info.channel);song.audioClips=song.audioClips.filter(c=>c.channel!==info.channel);edit();
         }]]);
     }
@@ -382,7 +400,7 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
             html += `  </div>`;
             html += `  <div class="arr-clips" data-channel="${i}" style="--bar-w:${barW()}px">`;
             for (const [pl, pat] of byChannel.get(i)) {
-                const selected = state.selectedPlacement === pl.id ? ' selected' : '';
+                const selected = selectedClips.has(pl.id) ? ' selected' : '';
                 const left = tickToX(pl.startTick) - CHAN_W;
                 const right = tickToX(pl.startTick + pat.lengthTicks) - CHAN_W;
                 const w = Math.max(8, right - left);
@@ -403,7 +421,7 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
                 const asset=s.audioAssets.find(a=>a.id===clip.assetId);if(!asset)continue;
                 const first=tickToX(s.secondsToTicks(clip.startSeconds))-CHAN_W,last=tickToX(s.secondsToTicks(clip.startSeconds+clip.duration))-CHAN_W;
                 const path=wavePath(asset.peaks??[],clip.startSeconds,clip.startSeconds+clip.duration,t=>tickToX(s.secondsToTicks(t))-CHAN_W-first);
-                html+=`<div class="arr-audio-clip" data-audio-clip="${escapeHtml(clip.id)}" style="left:${first}px;width:${Math.max(2,last-first)}px" title="${escapeHtml(asset.name)} · ${formatTimestamp(clip.startSeconds)}"><svg width="100%" height="48" aria-label="WAV waveform"><path d="${path}"/></svg><span>${escapeHtml(asset.name)}</span></div>`;
+                html+=`<div class="arr-audio-clip${selectedClips.has(clip.id)?' selected':''}" data-audio-clip="${escapeHtml(clip.id)}" style="left:${first}px;width:${Math.max(2,last-first)}px" title="${escapeHtml(asset.name)} · ${formatTimestamp(clip.startSeconds)}"><svg width="100%" height="48" aria-label="WAV waveform"><path d="${path}"/></svg><span>${escapeHtml(asset.name)}</span></div>`;
             }
             html += `  </div>`;
             html += `</div>`;
@@ -568,6 +586,7 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
         else setStatus('No free MIDI port/channel');
     });
     rows.addEventListener('dblclick', (e) => {
+        if(e.shiftKey)return;
         const audio=e.target.closest('[data-audio-clip]');if(audio){editAudioChannel(Number(audio.closest('[data-channel]').dataset.channel));return;}
         const clip = e.target.closest('.arr-clip');
         if (!clip || e.target.closest('.arr-clip-resize')) return;
@@ -580,9 +599,18 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
         const grid = e.target.closest('.arr-clips[data-channel]');
         const s = getSeq();
         if (!grid || !s) return;
+        if(selectionSequence!==s){selectedClips.clear();selectionSequence=s;}
+        if(e.button===0&&e.shiftKey){
+            e.preventDefault();const el=e.target.closest('[data-placement],[data-audio-clip]'),id=el?.dataset.placement??el?.dataset.audioClip;
+            if(id){if(selectedClips.has(id))selectedClips.delete(id);else selectedClips.add(id);syncClipSelection();}
+            else{const rect=document.createElement('div');rect.className='arr-selection-rectangle';document.body.append(rect);selectionBox={x:e.clientX,y:e.clientY,pointerId:e.pointerId,rect,base:new Set(selectedClips)};}
+            return;
+        }
+
         if(s.channels.find(c=>c.channel===Number(grid.dataset.channel))?.kind==='audio'){
             const el=e.target.closest('[data-audio-clip]');if(!el)return;
             if(e.button===2){e.preventDefault();openAudioMenu(s.channels.find(c=>c.channel===Number(grid.dataset.channel)));return;}
+            selectedClips=new Set([el.dataset.audioClip]);syncClipSelection();
             const clip=s.audioClips.find(c=>c.id===el.dataset.audioClip);if(!clip)return;
             e.preventDefault();audioDrag={song:s,clip,el,pointerId:e.pointerId,x:e.clientX,scroll:body.scrollLeft,start:clip.startSeconds,bw:barW(),moved:false};return;
         }
@@ -592,10 +620,10 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
         if (clip && e.button === 0) {
             const placement = s.arrangement.find(p => p.id === clip.dataset.placement);
             if (!placement) return;
+            selectedClips=new Set([placement.id]);
             state.selectedPlacement = placement.id;
             focusPattern(channel, placement.patternId);
-            rows.querySelector('.arr-clip.selected')?.classList.remove('selected');
-            clip.classList.add('selected');
+            syncClipSelection();
             if (e.target.closest('.arr-clip-resize')) {
                 const pattern = s.getPattern(placement.patternId);
                 if (!pattern) return;
@@ -615,6 +643,7 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
                 pointerId: e.pointerId, moved: false };
             clip.classList.add('dragging');
         } else {
+            if(e.button===0){selectedClips.clear();syncClipSelection();}
             state.paint = { sequence: s, channel, erase: e.button === 2, pointerId: e.pointerId,
                 barWidth: barW(), bars: totalBars() };
             paintGrid(e);
@@ -743,6 +772,7 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
             <button type="button" class="arr-menu-item arr-pattern-focus" data-act="pattern" aria-expanded="false"></button>
             <div class="arr-pattern-options" hidden></div>
             <div class="arr-menu-sep"></div>
+            <button type="button" class="arr-menu-item" data-act="solo" aria-pressed="${solos.get(s)?.channel===ch}">${solos.get(s)?.channel===ch?'✓ ':''}Play as solo</button>
             <button type="button" class="arr-menu-item" data-act="edit">Edit channel…</button>
             <button type="button" class="arr-menu-item" data-act="clone">Clone channel</button>
             <button type="button" class="arr-menu-item" data-act="split">Split channel…</button>
@@ -757,6 +787,7 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
         const below = order[order.indexOf(info) + 1];
         dialog.querySelector('[data-act="merge"]').disabled = !below || info.kind === 'comment' || below.kind === 'comment' || below.kind === 'audio';
         dialog.querySelector('[data-act="split"]').disabled = info.kind === 'comment';
+        dialog.querySelector('[data-act="solo"]').disabled = info.kind === 'comment';
         const focus = dialog.querySelector('[data-act="pattern"]');
         const active = getChannelPattern?.(ch);
         focus.textContent = `Draw pattern: ${active?.name ?? 'New pattern'} ▾`;
@@ -785,7 +816,8 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
                     return;
                 }
                 dialog.close();
-                if (act === 'edit') {
+                if(act==='solo'){toggleSolo(ch);}
+                else if (act === 'edit') {
                     openChannelDialog({ slot: ch, isNew: false });
                 } else if (act === 'clone') {
                     const copy = s.cloneChannel(ch);
@@ -808,6 +840,7 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
                     if (s.mergeNextChannel(ch)) { focusPattern(ch, active?.id ?? s.getChannelPattern(ch)?.id); edit(); }
                 } else if (act === 'delete') {
                     if (!await confirmAction('Delete channel', `Delete ${name} and all its patterns and clips?`) || getSeq() !== s) return;
+                    if(solos.get(s)?.channel===ch)toggleSolo(ch);
                     s.channels = s.channels.filter(c => c.channel !== ch);
                     s.channelOrder = s.channelOrder.filter(id => id !== ch);
                     s.patterns = s.patterns.filter(p => p.channel !== ch);
@@ -822,6 +855,8 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
     };
 
     const onWindowPointerMove = (e) => {
+        if(selectionBox?.pointerId===e.pointerId){const b=selectionBox,left=Math.min(b.x,e.clientX),top=Math.min(b.y,e.clientY),right=Math.max(b.x,e.clientX),bottom=Math.max(b.y,e.clientY);Object.assign(b.rect.style,{left:left+'px',top:top+'px',width:(right-left)+'px',height:(bottom-top)+'px'});selectedClips=new Set(b.base);for(const el of rows.querySelectorAll('[data-placement],[data-audio-clip]')){const r=el.getBoundingClientRect();if(r.right>left&&r.left<right&&r.bottom>top&&r.top<bottom)selectedClips.add(el.dataset.placement??el.dataset.audioClip);}syncClipSelection();return;}
+
         if(audioDrag?.pointerId===e.pointerId){
             const d=audioDrag,dx=e.clientX-d.x+body.scrollLeft-d.scroll;
             if(Math.abs(dx)>3)d.moved=true;
@@ -866,6 +901,8 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
     };
 
     const onWindowPointerUp = (e) => {
+        if(selectionBox?.pointerId===e.pointerId){if(e.type==='pointercancel')selectedClips=selectionBox.base;selectionBox.rect.remove();selectionBox=null;syncClipSelection();return;}
+
         if(audioDrag?.pointerId===e.pointerId){const d=audioDrag;audioDrag=null;if(d.moved&&e.type!=='pointercancel'&&d.song===getSeq()){haltPlayback();d.clip.startSeconds=d.next;edit();}else markDirty();return;}
         if (state.dragMode === 'seek') {
             if (e.pointerId !== state.seekPointer) return;
@@ -1158,6 +1195,8 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
             return;
         }
         const active = document.activeElement;
+        if(e.key==='Escape'&&!active?.closest('input,textarea,select,[contenteditable]')){selectedClips.clear();syncClipSelection();return;}
+        if(!active?.closest('input,textarea,select,[contenteditable]')&&!e.defaultPrevented){const action=(e.ctrlKey||e.metaKey)&&!e.altKey?({KeyA:'all',KeyC:'copy',KeyX:'cut',KeyV:'paste'})[e.code]:['Delete','Backspace'].includes(e.key)?'delete':null;if(action){e.preventDefault();editClips(action);return;}}
         if (active?.closest('input,textarea,select,button,[contenteditable]') || e.defaultPrevented) return;
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
             e.preventDefault();
@@ -1191,7 +1230,7 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
         root: rootEl,
         refresh: () => { markDirty(); },
         refreshAudio: updatePlayback,
-        play, pause, stop,
+        play, pause, stop, editClips,
         getCursorTick: () => state.cursorTick,
         importWav: () => {relinkChannel=null;$('#arrWavFile').click();},
         reset() {
@@ -1199,7 +1238,7 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
             loadedSequence = null;
             state.loopStartTick = state.cursorTick = 0;
             state.loopEndTick = null;
-            state.selectedPlacement = null;
+            state.selectedPlacement = null;selectedClips.clear();selectionSequence=getSeq();
             body.scrollTo(0, 0);
             markDirty();
         },

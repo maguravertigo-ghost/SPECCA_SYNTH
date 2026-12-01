@@ -1466,3 +1466,5 @@ body .log-box { -webkit-user-select:none; user-select:none; }
 .timestamp-fields label { min-width:0; flex:1 1 0; overflow-wrap:anywhere; }
 .timestamp-fields input { width:100%; min-width:0; }
 @media(max-width:800px) { .phrase-library-content { grid-template-columns:minmax(0,1fr); } }
+.arr-selection-rectangle { position:fixed; pointer-events:none; z-index:2000; border:1px solid #7dbaff; background:#4a9eff30; }
+.arr-audio-clip.selected { outline:2px solid #fff; outline-offset:-2px; }
