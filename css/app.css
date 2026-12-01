@@ -1468,3 +1468,4 @@ body .log-box { -webkit-user-select:none; user-select:none; }
 @media(max-width:800px) { .phrase-library-content { grid-template-columns:minmax(0,1fr); } }
 .arr-selection-rectangle { position:fixed; pointer-events:none; z-index:2000; border:1px solid #7dbaff; background:#4a9eff30; }
 .arr-audio-clip.selected { outline:2px solid #fff; outline-offset:-2px; }
+.arr-clip.move-blocked,.arr-audio-clip.move-blocked { outline:2px solid var(--danger); }
