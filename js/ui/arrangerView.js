@@ -197,7 +197,7 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
             reloadTimer = setTimeout(() => play(true), 100);
         } else if (loading) reloadPending = true;
     };
-    let selectedClips=new Set(),clipClipboard=null,selectionBox=null,selectionSequence=null,groupDrag=null;
+    let selectedClips=new Set(),clipClipboard=null,selectionBox=null,selectionSequence=null,groupDrag=null,dragScale=null,suppressClipOpenUntil=0;
     const solos={get:sequence=>{
         const data=sequence?.arrangerSolo;
         return data&&Number.isInteger(data.channel)&&Array.isArray(data.mutes)?{channel:data.channel,mutes:new Map(data.mutes)}:null;
@@ -475,11 +475,11 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
     };
 
     const render = () => {
-        if (!dirty || state.dragClip || audioDrag || groupDrag) return;
+        if (!dirty || state.dragClip || audioDrag || groupDrag || selectionBox) return;
         ({ end: durationTick, playable: audibleEnd } = measureArrangement());
         dirty = false;
         viewportWidth = body.clientWidth;
-        layoutBarWidth = Math.max(MIN_BAR_W, (viewportWidth - CHAN_W) / totalBars());
+        layoutBarWidth = dragScale?.viewport===viewportWidth?dragScale.width:Math.max(MIN_BAR_W, (viewportWidth - CHAN_W) / totalBars());
         renderRuler();
         const tempoSequence=getSeq();
         renderTempoLane($('#arrTempoLane'), {sequence:getSeq(),width:CHAN_W+totalBars()*barW(),tickToX,xToTick,ticksPerBar:tpb(),
@@ -587,7 +587,7 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
         else setStatus('No free MIDI port/channel');
     });
     rows.addEventListener('dblclick', (e) => {
-        if(e.shiftKey)return;
+        if(e.shiftKey||performance.now()<suppressClipOpenUntil)return;
         const audio=e.target.closest('[data-audio-clip]');if(audio){editAudioChannel(Number(audio.closest('[data-channel]').dataset.channel));return;}
         const clip = e.target.closest('.arr-clip');
         if (!clip || e.target.closest('.arr-clip-resize')) return;
@@ -601,10 +601,14 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
         const s = getSeq();
         if (!grid || !s) return;
         if(selectionSequence!==s){selectedClips.clear();selectionSequence=s;}
+        if(e.button===2&&!e.target.closest('[data-placement],[data-audio-clip]')){
+            e.preventDefault();selectedClips.clear();state.selectedPlacement=null;syncClipSelection();state.paint=null;return;
+        }
         if(e.button===0&&e.shiftKey){
+            suppressClipOpenUntil=performance.now()+450;
             e.preventDefault();const el=e.target.closest('[data-placement],[data-audio-clip]'),id=el?.dataset.placement??el?.dataset.audioClip;
             if(id){if(selectedClips.has(id))selectedClips.delete(id);else selectedClips.add(id);syncClipSelection();}
-            else{const rect=document.createElement('div');rect.className='arr-selection-rectangle';document.body.append(rect);selectionBox={x:e.clientX,y:e.clientY,pointerId:e.pointerId,rect,base:new Set(selectedClips)};}
+            else{const rect=document.createElement('div');rect.className='arr-selection-rectangle';document.body.append(rect);selectionBox={x:e.clientX,y:e.clientY,pointerId:e.pointerId,rect,base:new Set(selectedClips)};rows.setPointerCapture(e.pointerId);}
             return;
         }
 
@@ -613,7 +617,7 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
         if(e.button===0&&grabbedId&&selectedClips.has(grabbedId)&&selectedClips.size>1&&!e.target.closest('.arr-clip-resize')){
             e.preventDefault();groupDrag={song:s,ids:new Set(selectedClips),pointerId:e.pointerId,x:e.clientX,scroll:body.scrollLeft,bw:barW(),moved:false,
                 elements:[...rows.querySelectorAll('[data-placement],[data-audio-clip]')].filter(el=>selectedClips.has(el.dataset.placement??el.dataset.audioClip)).map(el=>({el,left:parseFloat(el.style.left)}))};
-            groupDrag.elements.forEach(({el})=>el.classList.add('dragging'));return;
+            rows.setPointerCapture(e.pointerId);groupDrag.elements.forEach(({el})=>el.classList.add('dragging'));return;
         }
         if(s.channels.find(c=>c.channel===Number(grid.dataset.channel))?.kind==='audio'){
             const el=e.target.closest('[data-audio-clip]');if(!el)return;
@@ -628,7 +632,7 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
         if (clip && e.button === 0) {
             const placement = s.arrangement.find(p => p.id === clip.dataset.placement);
             if (!placement) return;
-            selectedClips=new Set([placement.id]);
+            if(!selectedClips.has(placement.id))selectedClips=new Set([placement.id]);
             state.selectedPlacement = placement.id;
             focusPattern(channel, placement.patternId);
             syncClipSelection();
@@ -862,11 +866,17 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
         });
     };
 
+    const updateGroupDrag=e=>{
+        const d=groupDrag;if(!d||d.pointerId!==e.pointerId)return;
+        const dx=e.clientX-d.x+body.scrollLeft-d.scroll;if(Math.abs(dx)>3)d.moved=true;
+        if(!d.moved)return;
+        d.plan=planArrangementMove(d.song,d.ids,Math.round(dx/d.bw)*tpb());
+        const positions=new Map(d.plan.moves.map(m=>[m.clip.id,m.tick]));
+        for(const {el,left} of d.elements){const id=el.dataset.placement??el.dataset.audioClip;el.style.left=d.plan.valid?`${positions.get(id)/tpb()*d.bw}px`:`${left}px`;el.classList.toggle('move-blocked',!d.plan.valid);}
+        setStatus(d.plan.valid?`Move ${d.ids.size} clips · ${d.plan.delta>=0?'+':''}${Number((d.plan.delta/tpb()).toFixed(2))} bars`:'Cannot move group here: another clip occupies the destination.');
+    };
     const onWindowPointerMove = (e) => {
-        if(groupDrag?.pointerId===e.pointerId){const d=groupDrag,dx=e.clientX-d.x+body.scrollLeft-d.scroll;if(Math.abs(dx)>3)d.moved=true;
-            if(d.moved){d.plan=planArrangementMove(d.song,d.ids,Math.round(dx/d.bw)*tpb());const positions=new Map(d.plan.moves.map(m=>[m.clip.id,m.tick]));for(const {el,left} of d.elements){const id=el.dataset.placement??el.dataset.audioClip;el.style.left=d.plan.valid?`${positions.get(id)/tpb()*d.bw}px`:`${left}px`;el.classList.toggle('move-blocked',!d.plan.valid);}}
-            return;
-        }
+        if(groupDrag?.pointerId===e.pointerId){updateGroupDrag(e);return;}
 
         if(selectionBox?.pointerId===e.pointerId){const b=selectionBox,left=Math.min(b.x,e.clientX),top=Math.min(b.y,e.clientY),right=Math.max(b.x,e.clientX),bottom=Math.max(b.y,e.clientY);Object.assign(b.rect.style,{left:left+'px',top:top+'px',width:(right-left)+'px',height:(bottom-top)+'px'});selectedClips=new Set(b.base);for(const el of rows.querySelectorAll('[data-placement],[data-audio-clip]')){const r=el.getBoundingClientRect();if(r.right>left&&r.left<right&&r.bottom>top&&r.top<bottom)selectedClips.add(el.dataset.placement??el.dataset.audioClip);}syncClipSelection();return;}
 
@@ -914,12 +924,12 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
     };
 
     const onWindowPointerUp = (e) => {
-        if(groupDrag?.pointerId===e.pointerId){const d=groupDrag;groupDrag=null;for(const {el,left} of d.elements){el.style.left=`${left}px`;el.classList.remove('dragging','move-blocked');}
-            if(e.type!=='pointercancel'&&d.song===getSeq()&&d.moved&&d.plan){if(applyArrangementMove(d.plan)){edit();setStatus(`Moved ${d.plan.moves.length} clips`);}else if(!d.plan.valid)setStatus('Group move blocked: destination overlaps another clip.');}
+        if(groupDrag?.pointerId===e.pointerId){if(e.type!=='pointercancel')updateGroupDrag(e);const d=groupDrag;groupDrag=null;suppressClipOpenUntil=performance.now()+450;if(rows.hasPointerCapture(e.pointerId))rows.releasePointerCapture(e.pointerId);for(const {el,left} of d.elements){el.style.left=`${left}px`;el.classList.remove('dragging','move-blocked');}
+            if(e.type!=='pointercancel'&&d.song===getSeq()&&d.moved&&d.plan){if(applyArrangementMove(d.plan)){dragScale={viewport:body.clientWidth,width:d.bw};edit();setStatus(`Moved ${d.plan.moves.length} clips`);}else if(!d.plan.valid)setStatus('Group move blocked: destination overlaps another clip.');}
             markDirty();return;
         }
 
-        if(selectionBox?.pointerId===e.pointerId){if(e.type==='pointercancel')selectedClips=selectionBox.base;selectionBox.rect.remove();selectionBox=null;syncClipSelection();return;}
+        if(selectionBox?.pointerId===e.pointerId){if(e.type==='pointercancel')selectedClips=selectionBox.base;selectionBox.rect.remove();selectionBox=null;if(rows.hasPointerCapture(e.pointerId))rows.releasePointerCapture(e.pointerId);suppressClipOpenUntil=performance.now()+450;syncClipSelection();markDirty();return;}
 
         if(audioDrag?.pointerId===e.pointerId){const d=audioDrag;audioDrag=null;if(d.moved&&e.type!=='pointercancel'&&d.song===getSeq()){haltPlayback();d.clip.startSeconds=d.next;edit();}else markDirty();return;}
         if (state.dragMode === 'seek') {
@@ -1213,7 +1223,7 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
             return;
         }
         const active = document.activeElement;
-        if(e.key==='Escape'&&!active?.closest('input,textarea,select,[contenteditable]')){selectedClips.clear();syncClipSelection();return;}
+        if(e.key==='Escape'&&!active?.closest('input,textarea,select,[contenteditable]')){cancelSelectionGesture();selectedClips.clear();syncClipSelection();return;}
         if(!active?.closest('input,textarea,select,[contenteditable]')&&!e.defaultPrevented){const action=(e.ctrlKey||e.metaKey)&&!e.altKey?({KeyA:'all',KeyC:'copy',KeyX:'cut',KeyV:'paste'})[e.code]:['Delete','Backspace'].includes(e.key)?'delete':null;if(action){e.preventDefault();editClips(action);return;}}
         if (active?.closest('input,textarea,select,button,[contenteditable]') || e.defaultPrevented) return;
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
@@ -1237,6 +1247,10 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
     const ro = new ResizeObserver(() => { markDirty(); });
     ro.observe(body);
 
+    const cancelSelectionGesture=()=>{const pointerId=groupDrag?.pointerId??selectionBox?.pointerId;if(pointerId!=null)onWindowPointerUp({pointerId,type:'pointercancel'});};
+    const lostSelectionCapture=e=>{if(groupDrag?.pointerId===e.pointerId||selectionBox?.pointerId===e.pointerId)cancelSelectionGesture();};
+    window.addEventListener('blur',cancelSelectionGesture);
+    rows.addEventListener('lostpointercapture',lostSelectionCapture);
     window.addEventListener('pointermove', onWindowPointerMove);
     window.addEventListener('pointerup', onWindowPointerUp);
     window.addEventListener('pointercancel', onWindowPointerUp);
@@ -1256,7 +1270,7 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
             loadedSequence = null;
             state.loopStartTick = state.cursorTick = 0;
             state.loopEndTick = null;
-            state.selectedPlacement = null;selectedClips.clear();selectionSequence=getSeq();
+            state.selectedPlacement = null;selectedClips.clear();selectionSequence=getSeq();dragScale=null;
             body.scrollTo(0, 0);
             markDirty();
         },
@@ -1271,6 +1285,9 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
             audioFollower?.stop();
             cancelAnimationFrame(rafId);
             ro.disconnect();
+            cancelSelectionGesture();
+            window.removeEventListener('blur',cancelSelectionGesture);
+            rows.removeEventListener('lostpointercapture',lostSelectionCapture);
             window.removeEventListener('pointermove', onWindowPointerMove);
             window.removeEventListener('pointerup', onWindowPointerUp);
             window.removeEventListener('pointercancel', onWindowPointerUp);
