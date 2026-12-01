@@ -1,3 +1,4 @@
+import {setSelectedNoteDuration} from './noteDuration.js';
 import {ghostNotesBelow} from './ghostNotes.js';
 import {isTransportSpace} from '../ui/transportShortcuts.js';
 import {phrasePatternNotes} from './phraseLibrary.js';
@@ -1316,25 +1317,33 @@ export function mountPianoRoll(rootEl, opts = {}) {
         const extra = document.createElement('select');
         extra.id = 'prNoteDuration';
         extra.setAttribute('aria-label', 'Note duration');
+        extra.title='Set duration of selected notes (right edge), or duration for new notes';
         const lengths = [['1/64', .25], ['1/32', .5], ['1/16 triplet', 2/3], ['1/16', 1], ['Dotted 1/16', 1.5],
             ['1/8 triplet', 4/3], ['1/8', 2], ['Dotted 1/8', 3], ['1/4 triplet', 8/3], ['1/4', 4],
             ['Dotted 1/4', 6], ['1/2', 8], ['Dotted 1/2', 12], ['Whole', 16], ['Dotted whole', 24]];
         extra.replaceChildren(...lengths.map(([label, length]) => new Option(label, length)));
         durGroup.append(extra);
-        const setDuration = length => {
+        const setDuration = (length,applyToSelection=true) => {
             state.durMult = length;
             extra.value = String(length);
             durGroup.querySelectorAll('button').forEach(x => x.classList.toggle('active', Number(x.dataset.mult) === length));
+            const pattern=getPattern();
+            if(applyToSelection&&pattern&&state.selection.size){
+                const changed=setSelectedNoteDuration(pattern.notes,state.selection,durTicks(),pattern.lengthTicks);
+                if(changed){scheduleHotReload();onEdit?.();}
+                $('#prEditStatus').textContent=`Duration preset: ${changed} selected note(s) resized · clipped at pattern end / next note of the same pitch · Undo to restore`;
+            }
+
         };
         extra.addEventListener('change', () => setDuration(Number(extra.value)));
         DUR_BUTTONS.filter(d => d.mult !== 1).forEach(d => {
             const b = document.createElement('button');
             b.type = 'button'; b.className = 'pr-dur-btn'; b.dataset.mult = d.mult; b.textContent = d.label;
-            b.title = `Duration: ${d.mult} grid steps`;
+            b.title = `Duration: ${d.mult} sixteenth-note steps · applies to selected notes, or new notes if none selected`;
             b.addEventListener('click', () => setDuration(d.mult));
             durGroup.append(b);
         });
-        setDuration(state.durMult);
+        setDuration(state.durMult,false);
     };
 
     // ------------------------------------------------------------------
