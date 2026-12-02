@@ -1,3 +1,4 @@
+import {buildGhostSpectrogram} from '../ui/ghostSpectrogram.js';
 import {setSelectedNoteDuration} from './noteDuration.js';
 import {ghostNotesBelow} from './ghostNotes.js';
 import {isTransportSpace} from '../ui/transportShortcuts.js';
@@ -185,13 +186,24 @@ export function mountPianoRoll(rootEl, opts = {}) {
     const isComment = () => getChannelInfo()?.kind === 'comment';
     const getPattern = () => getChannelPattern?.(getChannel()) ?? null;
     let ghostEnabled=false,ghostLayer={channel:null,notes:[]};
+    let ghostAnalysis=null,ghostImages=[];
     const updateGhost=()=>{
+        ghostAnalysis?.abort();ghostImages=[];canvas.dataset.ghostSpectrum='0';
         ghostLayer=ghostEnabled?ghostNotesBelow(getSeq(),getPattern(),state):{channel:null,notes:[]};
         if(ghostEnabled&&!ghostLayer.channel)ghostEnabled=false;
         const button=$('#prGhost');button.classList.toggle('active',ghostEnabled);button.setAttribute('aria-pressed',String(ghostEnabled));
         button.title=ghostLayer.message??'Show notes from the channel immediately below. Visual only; MIX controls playback separately.';
         canvas.dataset.ghostChannel=ghostEnabled&&ghostLayer.channel?String(ghostLayer.channel.channel):'';
         canvas.dataset.ghostNotes=String(ghostEnabled?ghostLayer.notes.length:0);dirty=true;
+        if(ghostEnabled&&ghostLayer.audio?.length){
+            const controller=new AbortController();ghostAnalysis=controller;const sequence=getSeq(),layer=ghostLayer;
+            buildGhostSpectrogram(sequence,layer,{signal:controller.signal}).then(images=>{
+                if(controller.signal.aborted)return;ghostImages=images;canvas.dataset.ghostSpectrum=String(images.length);
+                layer.message=`Ghost: ${layer.channel.name||'WAV'} · pitch spectrogram · harmonics are not separate notes · visual only (MIX independent).`;
+                button.title=layer.message;$('#prEditStatus').textContent=layer.message;dirty=true;
+            }).catch(error=>{if(!controller.signal.aborted){layer.message=`Ghost spectrogram: ${error.message}`;button.title=layer.message;$('#prEditStatus').textContent=layer.message;}});
+        }
+
     };
     $('#prGhost').addEventListener('click',()=>{ghostEnabled=!ghostEnabled;updateGhost();$('#prEditStatus').textContent=ghostLayer.message??'Ghost off';});
     const getTimeDiv = () => getSeq()?.timeDivision || 480;
@@ -351,6 +363,12 @@ export function mountPianoRoll(rootEl, opts = {}) {
             ctx.stroke();
         }
 
+        if(ghostEnabled&&ghostImages.length){
+            ctx.save();ctx.globalAlpha=.38;ctx.imageSmoothingEnabled=false;
+            const top=ps[0],bottom=ps[ps.length-1];
+            for(const {image,startTick,endTick} of ghostImages){const x=stepToX(startTick/stepTicks()),right=stepToX(endTick/stepTicks());ctx.drawImage(image,0,127-top,image.width,top-bottom+1,x,rowToY(0),right-x,(top-bottom+1)*ROW_H);}
+            ctx.restore();
+        }
         // Reference notes are drawn first, never hit-tested, selected or exported.
         if(ghostEnabled){
             ctx.save();ctx.globalAlpha=.22;ctx.fillStyle=ghostLayer.channel?.color||'#a0b7da';ctx.strokeStyle='#cbd7ea';
@@ -1518,6 +1536,7 @@ export function mountPianoRoll(rootEl, opts = {}) {
         play,
         stop,
         destroy() {
+            ghostAnalysis?.abort();
             audioFollower?.stop();
             manualKeyboard?.destroy();
             automationEditor.destroy();
@@ -1536,6 +1555,6 @@ export function mountPianoRoll(rootEl, opts = {}) {
             window.removeEventListener('resize', resizeCanvas);
             pickerEl?.remove();
         },
-        setVisible(v) { if (!v) {stopLabelPreview();manualKeyboard?.flush();} state.visible = v; manualKeyboard?.refresh(); },
+        setVisible(v) { if (!v) {ghostAnalysis?.abort();stopLabelPreview();manualKeyboard?.flush();} state.visible = v; manualKeyboard?.refresh(); },
     };
 }
