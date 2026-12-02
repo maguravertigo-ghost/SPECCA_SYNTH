@@ -1480,3 +1480,22 @@ body .log-box { -webkit-user-select:none; user-select:none; }
 .pattern-generator [name=thresholdSlider]::-moz-range-track { height:26px; background:transparent; }
 .pattern-generator [name=thresholdSlider]::-moz-range-thumb { width:14px; height:22px; border:2px solid white; border-radius:9px; background:#3a3a40; }
 .pattern-generator [name=thresholdSlider]:focus-visible { outline:2px solid #4a9eff; outline-offset:3px; }
+/* Override the shared flex width:0 rule: these controls are grid items. */
+.pattern-generator [data-spectrum] .arr-field > input[type="number"] {
+    box-sizing:border-box;
+    width:100%;
+    min-width:0;
+    height:34px;
+    padding:5px 8px;
+    background:var(--panel-2);
+    color:var(--text);
+    border:1px solid var(--border-hl);
+    border-radius:4px;
+    font:14px var(--mono);
+    color-scheme:dark;
+}
+.pattern-generator [data-spectrum] .arr-field > input[type="number"]:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.pattern-generator [data-spectrum] .arr-field > input[type="number"]::-webkit-inner-spin-button { opacity:1; height:24px; }
+@media(max-width:480px) {
+    .pattern-generator [data-spectrum] .arr-field { grid-template-columns:minmax(0,1fr); gap:5px; }
+}
