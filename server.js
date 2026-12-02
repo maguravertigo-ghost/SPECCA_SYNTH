@@ -1,9 +1,9 @@
 // Local SPECCA_SYNTH server. No browser profile, port file or log file is created.
-const http = require('node:http');
-const fs = require('node:fs');
-const path = require('node:path');
-const { spawn } = require('node:child_process');
-const { pipeline } = require('node:stream');
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const { spawn } = require('child_process');
+const { pipeline } = require('stream');
 
 const ROOT = __dirname;
 const ASSETS = new Set(['index.html', 'favicon.ico', 'demo.mid', 'soundfont.sf2',
@@ -88,7 +88,9 @@ if (require.main === module) {
     const args = process.argv.slice(2);
     const open = args.includes('--open');
     const host = open ? '127.0.0.1' : process.env.HOST || '127.0.0.1';
-    const requestedPort = Number(args.find(arg => arg !== '--open') ?? process.env.PORT ?? 8787);
+    // Keep the desktop launcher parseable by Node 12 (no nullish coalescing).
+    const portArg = args.find(arg => arg !== '--open');
+    const requestedPort = Number(portArg !== undefined ? portArg : process.env.PORT !== undefined ? process.env.PORT : 8787);
     startServer({ port: requestedPort, host }).then(server => {
         // Keep localhost for the desktop launcher: browser projects are tied to this origin.
         const url = `http://${host === '127.0.0.1' ? 'localhost' : host}:${server.address().port}/`;

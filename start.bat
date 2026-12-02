@@ -8,6 +8,11 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
+node -e "if(Number(process.versions.node.split('.')[0])<12){console.error('Node.js 12 or newer is required. Install a current LTS from https://nodejs.org/');process.exit(1)}"
+if errorlevel 1 (
+    pause
+    exit /b 1
+)
 node server.js --open
 if errorlevel 1 (
     pause
