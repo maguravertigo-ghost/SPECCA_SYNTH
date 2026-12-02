@@ -17,15 +17,26 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
             <h2 class="arr-dialog-title">Generate ${isDrum ? 'drum groove' : 'notes'}</h2>
             <div class="arr-dialog-body">
                 <label class="arr-field"><span>Source</span><select name="source"><option value="rules">Built-in rules</option><option value="library">Library phrase</option><option value="spectrum">WAV spectrogram (experimental)</option></select></label>
-                <fieldset data-spectrum hidden><legend>WAV → editable notes</legend>
-                    <p class="muted">Uses the WAV channel immediately below, in the current pattern time range. One dominant pitch at a time; best for isolated melody/bass, not drums or a full mix. Harmonics may be mistaken for notes.</p>
-                    <label class="arr-field"><span>Noise cutoff · brightness %</span><input name="threshold" type="number" min="1" max="100" value="65"></label>
-                    <div data-spectrum-gradient style="height:18px;background:linear-gradient(to right,#090a0d,#574000,#ffe000);position:relative"><span data-cutoff-marker style="position:absolute;border-left:2px solid white;height:100%"></span></div>
-                    <p class="muted">Left/dim: ignored as noise · right/bright yellow: candidate note. Threshold is relative to the loudest spectrum bin in each WAV clip (60 dB range), not an absolute audio gate.</p>
-                    <label class="arr-field"><span>Minimum note · milliseconds</span><input name="minMs" type="number" min="10" max="2000" value="100"></label>
-                    <label class="arr-field"><span>Bridge gaps · milliseconds</span><input name="gapMs" type="number" min="0" max="500" value="60"></label>
-                    <label class="arr-field"><span>Lowest MIDI key</span><input name="minKey" type="number" min="0" max="127" value="36"></label>
-                    <label class="arr-field"><span>Highest MIDI key</span><input name="maxKey" type="number" min="0" max="127" value="96"></label>
+                <fieldset data-spectrum hidden><legend>WAV → редактируемые ноты</legend>
+                    <p class="muted">Источник — WAV-канал сразу под текущим, в пределах открытого паттерна. По одной основной высоте за раз: лучше отдельная мелодия или бас. Обертоны могут быть приняты за ноты.</p>
+                    <label class="arr-field"><span>Порог начала ноты · яркость %</span><input name="threshold" type="number" min="1" max="100" step="0.1" value="65"></label>
+                    <input name="thresholdSlider" aria-label="Порог яркости на градиенте" type="range" min="1" max="100" step="0.1" value="65" style="display:block;width:100%;height:28px;accent-color:#ffe000;background:linear-gradient(to right,#090a0d,#574000,#ffe000);cursor:ew-resize">
+                    <output data-threshold-readout></output>
+                    <p class="muted">Перетащите круглый бегунок или щёлкните по шкале. ←/→ — точная настройка с клавиатуры. Влево — больше тихих нот и шума; вправо — только яркие полосы. Числовое поле и ползунок связаны. Порог относится к спектру до окрашивания, а не к цвету пикселя экрана.</p>
+                    <label class="arr-field"><span>Минимальная длина ноты · мс</span><input name="minMs" type="number" min="10" max="2000" step="1" value="100"></label>
+                    <p class="muted">Короче этого времени — отбросить как всплеск. Уменьшайте для быстрых коротких нот; повышайте, если много случайных точек.</p>
+                    <label class="arr-field"><span>Склеивать паузы до · мс</span><input name="gapMs" type="number" min="0" max="500" step="1" value="60"></label>
+                    <p class="muted">Объединяет ту же высоту через короткий провал яркости. 0 — не склеивать. Снижайте, если повторные ноты сливаются.</p>
+                    <label class="arr-field"><span>Нижняя нота · MIDI</span><input name="minKey" type="number" min="0" max="127" value="36"></label>
+                    <label class="arr-field"><span>Верхняя нота · MIDI</span><input name="maxKey" type="number" min="0" max="127" value="96"></label>
+                    <output data-pitch-range></output>
+                    <p class="muted">Ограничьте регистр, чтобы исключить бас или высокие обертоны. C4 = 60, A4 = 69.</p>
+                    <details><summary>Тонкая настройка затухания</summary>
+                    <label class="arr-field"><span>Допуск тихого хвоста · процентных пунктов</span><input name="releaseMargin" type="number" min="0" max="40" step="0.1" value="0"></label>
+                    <p class="muted">0 — начало и конец по одному порогу, как раньше. Например: порог 65%, допуск 8 → начало от 65%, продолжение до 57%. Помогает сохранить затухание; слишком большой допуск удлиняет шумовые хвосты. Более яркая другая высота по-прежнему начинает новую ноту.</p>
+                    </details>
+                    <p class="muted">Предпросмотр кандидатов: по горизонтали время паттерна, по вертикали высота. Это ещё не изменения проекта.</p>
+                    <svg data-spectrum-preview viewBox="0 0 600 120" role="img" aria-label="Предпросмотр распознанных нот" style="display:block;width:100%;height:120px;background:#090a0d"></svg>
                     <output data-spectrum-status role="status"></output>
                 </fieldset>
                 <fieldset class="generator-library" data-library hidden><legend>Pattern library</legend>
@@ -68,19 +79,27 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
         let spectralFrames=null,spectralNotes=[],analysisStarted=false;
         const controller=new AbortController(),spectralStatus=dialog.querySelector('[data-spectrum-status]');
         function updateSpectrum(){
-            dialog.querySelector('[data-cutoff-marker]').style.left=`${fields.threshold.value}%`;
+            if(fields.threshold.value!==''&&fields.threshold.validity.valid)fields.thresholdSlider.value=fields.threshold.value;
+            const threshold=Number(fields.threshold.value),margin=Number(fields.releaseMargin.value);
+            dialog.querySelector('[data-threshold-readout]').textContent=`Начало ≥ ${threshold.toFixed(1)}% (≈ ${(threshold*.6-60).toFixed(1)} dB от пика клипа), хвост ≥ ${Math.max(0,threshold-margin).toFixed(1)}%. Слева от порога — шум.`;
+            const pitchName=v=>{const n=Number(v);return `${['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'][n%12]??'?'}${Math.floor(n/12)-1}`;};
+            dialog.querySelector('[data-pitch-range]').textContent=`Диапазон: ${pitchName(fields.minKey.value)} — ${pitchName(fields.maxKey.value)}`;
+            const svg=dialog.querySelector('[data-spectrum-preview]');svg.replaceChildren();
+
             if(fields.source.value!=='spectrum')return;
             const button=dialog.querySelector('[value="generate"]');
-            if(!spectrum){spectralStatus.textContent='Place a WAV channel immediately below the current channel, with audio overlapping this pattern.';button.disabled=true;return;}
-            if(!analysisStarted){analysisStarted=true;spectralStatus.textContent='Analysing WAV… Cancel is available.';button.disabled=true;spectrum.load(controller.signal).then(frames=>{if(controller.signal.aborted)return;spectralFrames=frames;updateSpectrum();}).catch(error=>{if(!controller.signal.aborted)spectralStatus.textContent=`Cannot analyse WAV: ${error.message}`;});}
+            if(!spectrum){spectralStatus.textContent='Расположите WAV-канал сразу под текущим. Аудиоклип должен пересекаться с этим паттерном по времени.';button.disabled=true;return;}
+            if(!analysisStarted){analysisStarted=true;spectralStatus.textContent='Анализ WAV… Cancel — отменить без изменений.';button.disabled=true;spectrum.load(controller.signal).then(frames=>{if(controller.signal.aborted)return;spectralFrames=frames;updateSpectrum();}).catch(error=>{if(!controller.signal.aborted)spectralStatus.textContent=`Cannot analyse WAV: ${error.message}`;});}
             if(!spectralFrames){button.disabled=true;return;}
-            const valid=['threshold','minMs','gapMs','minKey','maxKey'].every(n=>fields[n].value!==''&&fields[n].validity.valid)&&Number(fields.minKey.value)<=Number(fields.maxKey.value);
-            if(!valid){button.disabled=true;spectralStatus.textContent='Enter valid parameters; lowest key must not exceed highest key.';return;}
-            spectralNotes=spectrumNotes(spectralFrames,{lengthTicks:spectrum.lengthTicks,threshold:Number(fields.threshold.value),minTicks:spectrum.msToTicks(Number(fields.minMs.value)),gapTicks:spectrum.msToTicks(Number(fields.gapMs.value)),minKey:Number(fields.minKey.value),maxKey:Number(fields.maxKey.value)});
+            const valid=['threshold','minMs','gapMs','minKey','maxKey','releaseMargin'].every(n=>fields[n].value!==''&&fields[n].validity.valid)&&Number(fields.minKey.value)<=Number(fields.maxKey.value);
+            if(!valid){button.disabled=true;spectralStatus.textContent='Проверьте числа: нижняя нота не должна быть выше верхней.';return;}
+            spectralNotes=spectrumNotes(spectralFrames,{lengthTicks:spectrum.lengthTicks,threshold:Number(fields.threshold.value),releaseMargin:Number(fields.releaseMargin.value),minTicks:spectrum.msToTicks(Number(fields.minMs.value)),gapTicks:spectrum.msToTicks(Number(fields.gapMs.value)),minKey:Number(fields.minKey.value),maxKey:Number(fields.maxKey.value)});
+            for(const note of spectralNotes){const rect=document.createElementNS('http://www.w3.org/2000/svg','rect');const low=Number(fields.minKey.value),high=Number(fields.maxKey.value);for(const [k,v] of Object.entries({x:note.tick/spectrum.lengthTicks*600,y:(high-note.key)/(high-low+1)*120,width:Math.max(1,note.dur/spectrum.lengthTicks*600),height:Math.max(2,120/(high-low+1)),fill:'#ffe000'}))rect.setAttribute(k,v);svg.append(rect);}
             button.disabled=!spectralNotes.length;
-            spectralStatus.textContent=`${spectralNotes.length} candidate notes · change cutoff to filter dim gradients. Generate applies one Undo-able edit; Cancel leaves notes unchanged.`;
+            spectralStatus.textContent=`${spectralNotes.length} candidate notes · найдено нот. Generate — применить; Cancel — закрыть без изменений. Одно Undo отменяет всю группу.`;
         }
-        for(const name of ['threshold','minMs','gapMs','minKey','maxKey'])fields[name].addEventListener('input',updateSpectrum);
+        fields.thresholdSlider.addEventListener('input',()=>{fields.threshold.value=fields.thresholdSlider.value;fields.threshold.dispatchEvent(new Event('input',{bubbles:true}));});
+        for(const name of ['threshold','minMs','gapMs','minKey','maxKey','releaseMargin'])fields[name].addEventListener('input',updateSpectrum);
         const libraryBox=dialog.querySelector('[data-library]'),info=dialog.querySelector('[data-phrase-info]');
         const listen=dialog.querySelector('[data-listen]'),stopButton=dialog.querySelector('[data-stop]'),previewStatus=dialog.querySelector('[data-preview-status]');
         const selectedPhrase=()=>library.phrases.find(p=>p.id===fields.phrase.value);
@@ -120,7 +139,15 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
         fields.collection.onchange=refreshPhrases;fields.role.onchange=refreshPhrases;fields.phrase.onchange=refreshPhrases;
         fields.source.onchange=()=>{
             const useLibrary=fields.source.value==='library',useSpectrum=fields.source.value==='spectrum';libraryBox.hidden=!useLibrary;dialog.querySelector('[data-spectrum]').hidden=!useSpectrum;
+            for(const input of dialog.querySelectorAll('[data-spectrum] input'))input.disabled=!useSpectrum;
             for(const name of ['tonic','mode','style','preset','section'])if(fields[name])fields[name].closest('label').hidden=useLibrary||useSpectrum;
+            if(fields.operation){
+                fields.operation.closest('label').querySelector('span').textContent=useSpectrum?'Ноты в паттерне':'Existing notes';
+                fields.operation.options[0].textContent=useSpectrum?'Заменить существующие':'Replace';
+                fields.operation.options[1].textContent=useSpectrum?'Сохранить и добавить новые':'Keep and add';
+            }
+            dialog.querySelector('[value=generate]').title=useSpectrum?'Применить найденные ноты. Можно отменить одним Undo.':'Generate notes';
+            dialog.querySelector('[value=cancel]').title=useSpectrum?'Закрыть без изменения нот':'Cancel';
             refreshPhrases();updateSpectrum();
         };
         dialog.querySelector('[data-manage]').onclick=async()=>{player.stop();await openPhraseLibrary();try{library=await readPhraseLibrary();libraryError='';}catch(error){libraryError=error.message;}if(dialog.open)refreshCollections();};
@@ -128,7 +155,7 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
         refreshCollections();
         rememberDialogControls(dialog,`pattern-generator:${isDrum?'drums':'melodic'}`,[
             '[name=source]','[name=collection]','[name=role]','[name=phrase]','[name=pitch]',
-            '[name=threshold]','[name=minMs]','[name=gapMs]','[name=minKey]','[name=maxKey]','[name=tonic]','[name=mode]','[name=style]','[name=preset]','[name=section]','[name=operation]']);
+            '[name=threshold]','[name=releaseMargin]','[name=minMs]','[name=gapMs]','[name=minKey]','[name=maxKey]','[name=tonic]','[name=mode]','[name=style]','[name=preset]','[name=section]','[name=operation]']);
         fields.source.onchange();
         dialog.addEventListener('cancel',()=>player.stop());
         form.addEventListener('submit',()=>player.stop());

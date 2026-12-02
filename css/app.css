@@ -1469,3 +1469,14 @@ body .log-box { -webkit-user-select:none; user-select:none; }
 .arr-selection-rectangle { position:fixed; pointer-events:none; z-index:2000; border:1px solid #7dbaff; background:#4a9eff30; }
 .arr-audio-clip.selected { outline:2px solid #fff; outline-offset:-2px; }
 .arr-clip.move-blocked,.arr-audio-clip.move-blocked { outline:2px solid var(--danger); }
+
+/* Spectral extraction: an actual accessible range control, not a static marker. */
+.pattern-generator [data-spectrum]:not([hidden]) { display:flex; flex-direction:column; gap:10px; margin:0; min-width:0; }
+.pattern-generator [data-spectrum] .arr-field { grid-template-columns:minmax(0,1fr) 110px; margin:0; }
+.pattern-generator [data-spectrum] summary { cursor:pointer; padding:6px 0; }
+.pattern-generator [name=thresholdSlider] { appearance:none; -webkit-appearance:none; padding:0; border:1px solid #777; border-radius:5px; }
+.pattern-generator [name=thresholdSlider]::-webkit-slider-runnable-track { height:26px; background:transparent; }
+.pattern-generator [name=thresholdSlider]::-webkit-slider-thumb { appearance:none; -webkit-appearance:none; width:18px; height:26px; border:2px solid white; border-radius:9px; background:#3a3a40; box-shadow:0 0 3px black; }
+.pattern-generator [name=thresholdSlider]::-moz-range-track { height:26px; background:transparent; }
+.pattern-generator [name=thresholdSlider]::-moz-range-thumb { width:14px; height:22px; border:2px solid white; border-radius:9px; background:#3a3a40; }
+.pattern-generator [name=thresholdSlider]:focus-visible { outline:2px solid #4a9eff; outline-offset:3px; }
