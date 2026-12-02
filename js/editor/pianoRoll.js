@@ -200,7 +200,7 @@ export function mountPianoRoll(rootEl, opts = {}) {
             buildGhostSpectrogram(sequence,layer,{signal:controller.signal}).then(images=>{
                 if(controller.signal.aborted)return;ghostImages=images;canvas.dataset.ghostSpectrum=String(images.length);
                 layer.message=`Ghost: ${layer.channel.name||'WAV'} · pitch spectrogram · harmonics are not separate notes · visual only (MIX independent).`;
-                button.title=layer.message;$('#prEditStatus').textContent=layer.message;dirty=true;
+                button.title=layer.message;if($('#prEditStatus').textContent.includes('calculating pitch spectrogram'))$('#prEditStatus').textContent=layer.message;dirty=true;
             }).catch(error=>{if(!controller.signal.aborted){layer.message=`Ghost spectrogram: ${error.message}`;button.title=layer.message;$('#prEditStatus').textContent=layer.message;}});
         }
 
@@ -1206,8 +1206,10 @@ export function mountPianoRoll(rootEl, opts = {}) {
         const seq = getSeq(), pattern = getPattern(), channel = getChannelInfo();
         if (!pattern || !channel || isComment()) return;
         stop(false);
+        const reference=ghostNotesBelow(seq,pattern,state);
         const kind = channel.isDrum ? 'drums' : 'melodic';
         const choice = await chooseGeneratedNotes({ isDrum: channel.isDrum, hasNotes: pattern.notes.length > 0,
+            spectrum:reference.audio?.length?{lengthTicks:pattern.lengthTicks,msToTicks:ms=>seq.secondsToTicks(seq.ticksToSeconds(reference.origin)+ms/1000)-reference.origin,load:signal=>buildGhostSpectrogram(seq,reference,{signal})}:null,
             defaults: generationDefaults[kind],preview:{timeDivision:seq.timeDivision,bpm:seq.tempo,
                 prepare:()=>prepareManualVoice(seq,channel),
                 startVoice:(key,vel,isCurrent)=>startManualVoice(seq,channel,key,vel,isCurrent),
@@ -1215,7 +1217,7 @@ export function mountPianoRoll(rootEl, opts = {}) {
         if (!choice || getSeq() !== seq || getPattern() !== pattern || getChannelInfo() !== channel) return;
         generationDefaults[kind] = choice;
         const transpose=choice.source==='library'&&choice.pitch==='transpose'&&!channel.isDrum?((choice.tonic-choice.phrase.tonic+18)%12)-6:0;
-        const notes = choice.source==='library' ? phrasePatternNotes(choice.phrase,{lengthTicks:pattern.lengthTicks,timeDivision:seq.timeDivision,transpose}) : generatePatternNotes({ ...choice, isDrum: channel.isDrum,
+        const notes = choice.source==='spectrum'?choice.notes:choice.source==='library' ? phrasePatternNotes(choice.phrase,{lengthTicks:pattern.lengthTicks,timeDivision:seq.timeDivision,transpose}) : generatePatternNotes({ ...choice, isDrum: channel.isDrum,
             lengthTicks: pattern.lengthTicks, ticksPerBar: seq.ticksPerBar, stepsPerBar: seq.stepsPerBar });
         if (!notes.length) return;
         if (choice.replace) pattern.notes = [];
