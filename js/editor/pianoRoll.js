@@ -1,3 +1,4 @@
+import {patternOptions} from './patternNames.js';
 import {buildGhostSpectrogram} from '../ui/ghostSpectrogram.js';
 import {setSelectedNoteDuration} from './noteDuration.js';
 import {ghostNotesBelow} from './ghostNotes.js';
@@ -1167,9 +1168,12 @@ export function mountPianoRoll(rootEl, opts = {}) {
         $('#prDrumSequencer').disabled = !pattern;
         $('#prFixNotes').hidden = comment || !!channel?.isDrum;
         $('#prFixNotes').disabled = !pattern;
-        patternSelect.replaceChildren(...patterns.map(p => new Option(p.name, p.id)));
+        const options=patternOptions(patterns);
+        patternSelect.replaceChildren(...options.map(p => new Option(p.label, p.id)));
+        for(const option of patternSelect.options){const definition=patterns.find(p=>p.id===option.value),uses=getSeq().arrangement.filter(c=>c.patternId===option.value).length;option.title=`${definition.name} · ${definition.notes.length} notes · ${uses} placements · ID ${definition.id}`;}
         if (pattern) patternSelect.value = pattern.id;
-        patternSelect.title = pattern?.name ?? '';
+        patternSelect.title = patternSelect.selectedOptions[0]?.title ?? '';
+        patternSelect.style.maxWidth='250px';
     };
     const resetViewport = () => {
         state.selection.clear();

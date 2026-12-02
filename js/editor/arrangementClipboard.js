@@ -1,3 +1,4 @@
+import {uniquePatternName} from './patternNames.js';
 import {timelineId} from './timeline.js';
 export function copyArrangement(sequence,ids){
     const placements=sequence.arrangement.filter(c=>ids.has(c.id)),audio=sequence.audioClips.filter(c=>ids.has(c.id));
@@ -8,7 +9,7 @@ export function copyArrangement(sequence,ids){
 export function pasteArrangement(sequence,clipboard,tick){
     if(!clipboard)return [];
     const ids=[],map=new Map(),ratio=sequence.timeDivision/clipboard.timeDivision;
-    for(const source of clipboard.patterns){if(!sequence.channels.some(c=>c.channel===source.channel))continue;const p=structuredClone(source);p.id=timelineId('p');p.lengthTicks=Math.max(1,Math.round(p.lengthTicks*ratio));p.notes=p.notes.map(n=>({...n,id:timelineId('n'),tick:Math.round(n.tick*ratio),dur:Math.max(1,Math.round(n.dur*ratio))}));sequence.patterns.push(p);map.set(source.id,p.id);}
+    for(const source of clipboard.patterns){if(!sequence.channels.some(c=>c.channel===source.channel))continue;const p=structuredClone(source);p.id=timelineId('p');p.name=uniquePatternName(sequence.patterns,p.channel,p.name);p.lengthTicks=Math.max(1,Math.round(p.lengthTicks*ratio));p.notes=p.notes.map(n=>({...n,id:timelineId('n'),tick:Math.round(n.tick*ratio),dur:Math.max(1,Math.round(n.dur*ratio))}));sequence.patterns.push(p);map.set(source.id,p.id);}
     for(const source of clipboard.placements){if(!map.has(source.patternId))continue;const c={...source,id:timelineId('pl'),patternId:map.get(source.patternId),startTick:Math.max(0,Math.round(tick+(source.startTick-clipboard.origin)*ratio))};sequence.arrangement.push(c);ids.push(c.id);}
     for(const source of clipboard.audio){if(!sequence.channels.some(c=>c.channel===source.channel)||!sequence.audioAssets.some(a=>a.id===source.assetId))continue;const c={...structuredClone(source),id:timelineId('audio'),startSeconds:sequence.ticksToSeconds(tick)+source.startSeconds-clipboard.originSeconds};sequence.audioClips.push(c);ids.push(c.id);}
     return ids;
