@@ -321,6 +321,12 @@ export function mountPianoRoll(rootEl, opts = {}) {
         ctx.rect(LABEL_W, HEADER_H, w - LABEL_W, h - HEADER_H);
         ctx.clip();
 
+        const spectrumMode=ghostEnabled&&ghostImages.length>0;
+        canvas.dataset.ghostGridHidden=String(spectrumMode);
+        if(spectrumMode){
+            ctx.fillStyle='#090a0d';
+            ctx.fillRect(LABEL_W,HEADER_H,w-LABEL_W,h-HEADER_H);
+        }else{
         for (let row = 0; row < ps.length; row++) {
             const p = ps[row];
             const y = rowToY(row);
@@ -363,8 +369,10 @@ export function mountPianoRoll(rootEl, opts = {}) {
             ctx.stroke();
         }
 
-        if(ghostEnabled&&ghostImages.length){
-            ctx.save();ctx.globalAlpha=.38;ctx.imageSmoothingEnabled=false;
+        } // Normal grid is hidden only while a WAV spectrum is displayed.
+
+        if(spectrumMode){
+            ctx.save();ctx.globalAlpha=.9;ctx.imageSmoothingEnabled=false;
             const top=ps[0],bottom=ps[ps.length-1];
             for(const {image,startTick,endTick} of ghostImages){const x=stepToX(startTick/stepTicks()),right=stepToX(endTick/stepTicks());ctx.drawImage(image,0,127-top,image.width,top-bottom+1,x,rowToY(0),right-x,(top-bottom+1)*ROW_H);}
             ctx.restore();
