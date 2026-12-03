@@ -71,3 +71,11 @@ export function createAudioFollower(context,destination,sequence,buffers,{master
         stop(){stop();stop=()=>{};last=null;}
     };
 }
+
+// Fresh IDs prevent a transferred project overwriting audio used by local saves.
+export async function installProjectAudio(sequence,audio){
+    const map=new Map(audio.map(a=>[a.id,timelineId('wav')]));
+    if(audio.length){const database=await db();await new Promise((resolve,reject)=>{const tx=database.transaction('assets','readwrite');for(const a of audio)tx.objectStore('assets').put(a.blob,map.get(a.id));tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error??new Error('Audio import cancelled'));});}
+    for(const a of sequence.audioAssets)a.id=map.get(a.id);
+    for(const c of sequence.audioClips)c.assetId=map.get(c.assetId);
+}

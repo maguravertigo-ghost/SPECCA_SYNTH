@@ -10,7 +10,7 @@
 <body>
 
 <header class="menubar">
-    <div class="menubar-logo"><span class="material-icon" aria-hidden="true">piano</span> <span>SPESSA</span><small class="app-version">v1.40.4</small></div>
+    <div class="menubar-logo"><span class="material-icon" aria-hidden="true">piano</span> <span>SPESSA</span><small class="app-version">v1.41.0</small></div>
     <nav class="menubar-menus">
         <div class="menu" data-menu="file">
             <button class="menu-btn" type="button">File</button>
@@ -26,11 +26,13 @@
                 <button data-action="file-save-as">Save As MIDI…</button>
                 <div class="menu-sep" role="separator"></div>
                 <div class="menu-category">Import</div>
+                <button data-action="file-import-project">Import Project…</button>
                 <button data-action="file-import-channels">Import MIDI as channels…</button>
                 <button data-action="file-import-nsf">Import NSF as notes…</button>
                 <button data-action="file-import-wav">Import WAV as audio channel…</button>
                 <div class="menu-sep" role="separator"></div>
                 <div class="menu-category">Export</div>
+                <button data-action="file-export-project">Export Project…</button>
                 <button data-action="file-save-tracks" title="One .mid file with a separate MIDI track for each channel">Export MIDI (separate tracks)…</button>
                 <button data-action="file-save-channel-files" title="ZIP archive containing one .mid file per channel">Export MIDI by channel (ZIP)…</button>
                 <button data-action="file-export-wav">Export WAV…</button>

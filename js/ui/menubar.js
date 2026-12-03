@@ -4,6 +4,8 @@ import { log } from '../core/log.js';
 const ACTIONS = {
     'file-new':          'new',
     'file-open':         'open',
+    'file-import-project':'importProject',
+    'file-export-project':'exportProject',
     'file-import-channels': 'importChannels',
     'file-import-nsf': 'importNsf',
     'file-import-wav': 'importWav',

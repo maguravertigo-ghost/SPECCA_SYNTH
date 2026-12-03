@@ -1,3 +1,5 @@
+import {packProject,unpackProject} from './editor/projectFile.js';
+import {getAudioAssetFile,installProjectAudio} from './core/audioTracks.js';
 import {installNumericInputs} from './ui/numericInputs.js';
 import {openPhraseLibrary} from './ui/phraseLibrary.js';
 import {readProjectLibrary,writeProjectLibrary} from './editor/projectLibrary.js';
@@ -407,8 +409,39 @@ function exportChannelFiles() {
     }
 }
 
+async function exportPortableProject(){
+    if(!currentSequence)return;
+    const sequence=Sequence.fromJSON(currentSequence.toJSON());
+    const filename=(sequence.name||'Untitled').replace(/[<>:"/\\|?*\x00-\x1f]/g,'_')+'.specca';
+    try{
+        const handle=window.showSaveFilePicker?await window.showSaveFilePicker({suggestedName:filename,types:[{description:'SPECCA project',accept:{'application/json':['.specca']}}]}):null;
+        setStatus('Packing project and WAV assets…');
+        const blob=await packProject(sequence,getAudioAssetFile);
+        if(handle){const writable=await handle.createWritable();try{await writable.write(blob);await writable.close();}catch(error){await writable.abort().catch(()=>{});throw error;}}
+        else{const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+        setStatus('Project exported · WAV included · SoundFont must be shared separately.');
+    }catch(error){if(error.name!=='AbortError'){setStatus(`Project export failed: ${error.message}`);log(String(error),'error');}}
+}
+const portableProjectInput=document.createElement('input');portableProjectInput.type='file';portableProjectInput.accept='.specca';portableProjectInput.hidden=true;document.body.append(portableProjectInput);
+portableProjectInput.addEventListener('change',async()=>{
+    const file=portableProjectInput.files[0];portableProjectInput.value='';if(!file)return;
+    const previous=currentSequence;
+    try{
+        const imported=await unpackProject(file);
+        if(currentSequence!==previous)return;
+        if(previous&&previous.toJSON(0)!==savedSnapshot){const action=await askUnsavedChanges('importing a project');if(action==='cancel'||currentSequence!==previous)return;if(action==='save'&&!await saveProjectToLocal())return;}
+        if(currentSequence!==previous)return;
+        await installProjectAudio(imported.sequence,imported.audio);
+        if(currentSequence!==previous)return;
+        useSequence(imported.sequence);savedSnapshot=null;syncHistory();
+        setStatus(`Imported: ${imported.sequence.name} · Save to keep in this browser. Use the original SoundFont for matching sound.`);
+    }catch(error){setStatus(`Project import failed: ${error.message}`);log(String(error),'error');}
+});
+
 // ---------------- Menubar ----------------
 menubar = mountMenubar({
+    importProject:()=>portableProjectInput.click(),
+    exportProject:exportPortableProject,
     patternLibrary: openPhraseLibrary,
     new: async () => {
         const previous = currentSequence;
