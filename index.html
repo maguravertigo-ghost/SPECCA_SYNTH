@@ -4,23 +4,38 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SPESSA Studio</title>
+    <link rel="icon" href="./favicon.ico" type="image/x-icon">
     <link rel="stylesheet" href="./css/app.css">
 </head>
 <body>
 
 <header class="menubar">
-    <div class="menubar-logo">🎹 <span>SPESSA</span></div>
+    <div class="menubar-logo"><span class="material-icon" aria-hidden="true">piano</span> <span>SPESSA</span><small class="app-version">v1.41.0</small></div>
     <nav class="menubar-menus">
         <div class="menu" data-menu="file">
             <button class="menu-btn" type="button">File</button>
             <div class="menu-dropdown">
+                <div class="menu-category">Project</div>
                 <button data-action="file-new">New Project</button>
-                <button data-action="file-open">Open MIDI…</button>
                 <button data-action="file-open-project">Open Project…</button>
-				<button data-action="file-project-settings">Project Settings…</button>
-                <div class="menu-sep"></div>
-                <button data-action="file-save">Save</button>
+                <button data-action="file-save">Save Project…</button>
+                <button data-action="file-project-settings">Project Settings…</button>
+                <div class="menu-sep" role="separator"></div>
+                <div class="menu-category">MIDI</div>
+                <button data-action="file-open">Open MIDI…</button>
                 <button data-action="file-save-as">Save As MIDI…</button>
+                <div class="menu-sep" role="separator"></div>
+                <div class="menu-category">Import</div>
+                <button data-action="file-import-project">Import Project…</button>
+                <button data-action="file-import-channels">Import MIDI as channels…</button>
+                <button data-action="file-import-nsf">Import NSF as notes…</button>
+                <button data-action="file-import-wav">Import WAV as audio channel…</button>
+                <div class="menu-sep" role="separator"></div>
+                <div class="menu-category">Export</div>
+                <button data-action="file-export-project">Export Project…</button>
+                <button data-action="file-save-tracks" title="One .mid file with a separate MIDI track for each channel">Export MIDI (separate tracks)…</button>
+                <button data-action="file-save-channel-files" title="ZIP archive containing one .mid file per channel">Export MIDI by channel (ZIP)…</button>
+                <button data-action="file-export-wav">Export WAV…</button>
             </div>
         </div>
         <div class="menu" data-menu="edit">
@@ -35,12 +50,21 @@
                 <button data-action="edit-delete">Delete</button>
             </div>
         </div>
+        <div class="menu" data-menu="generate">
+            <button class="menu-btn" type="button">Generate</button>
+            <div class="menu-dropdown">
+                <button data-action="generate-library">Pattern library…</button>
+                <div class="menu-sep" role="separator"></div>
+                <button data-action="generate-compose">Compose a track…</button>
+                <button data-action="generate-variation">MIDI variation…</button>
+                <button data-action="generate-recompose">New melody in a MIDI arrangement…</button>
+            </div>
+        </div>
         <div class="menu" data-menu="player">
             <button class="menu-btn" type="button">Player</button>
             <div class="menu-dropdown">
                 <button data-action="player-open">Open Player… <span class="menu-hint">F5</span></button>
                 <div class="menu-sep"></div>
-                <button data-action="player-mixer">Mixer…</button>
                 <div class="menu-sep"></div>
                 <button data-action="player-save-playlist">Save Playlist</button>
                 <button data-action="player-clear-playlist">Clear Playlist</button>
@@ -48,15 +72,28 @@
         </div>
     </nav>
     <div class="menubar-right">
+        <div class="project-tempo" title="Project tempo at the start of the arrangement">
+            <button type="button" id="projectTempoToggle" class="btn" aria-expanded="false" aria-controls="quickTempoPanel" title="Quick tempo settings"><span id="projectBpmLabel">BPM</span> <output id="projectBpm" aria-labelledby="projectBpmLabel">120</output> <span aria-hidden="true">▾</span></button>
+            <form id="quickTempoPanel" class="quick-tempo-panel" hidden>
+                <label class="arr-field"><span>Tempo (BPM)</span><input id="quickTempoBpm" type="number" min="4" max="1000" step="0.01" required></label>
+                <input id="quickTempoRange" type="range" min="4" max="1000" step="1" aria-label="Tempo slider">
+                <button class="btn btn-primary" type="submit">Apply tempo</button>
+            </form>
+        </div>
         <label class="sample-rate">
             <span>SR</span>
             <select id="sampleRateSelect">
+                <option value="auto">Auto</option>
                 <option value="44100">44.1 kHz</option>
                 <option value="48000">48 kHz</option>
                 <option value="96000">96 kHz</option>
             </select>
         </label>
-        <span id="status" class="app-status">Initializing…</span>
+        <meter class="audio-meter" min="0" max="1" value="0" aria-label="Audio output level" title="Audio output level"></meter>
+        <button id="audioUnlock" class="btn audio-enable" type="button">Enable audio</button>
+        <button class="btn audio-enable" data-local-soundfont type="button" title="Choose or switch SoundFont">SoundFont…</button>
+        <progress data-font-progress class="font-progress" aria-label="SoundFont download progress" hidden></progress>
+        <span id="audioState" class="audio-state" role="status">Audio off · press Play</span>
     </div>
 </header>
 
@@ -65,7 +102,9 @@
     <div id="editorRoot" class="editor-root" style="display:none"></div>
 </div>
 
-<section id="logPanel" class="log-panel">
+<div class="arr-edit-hint"><div class="arr-hint-text">Channel name: edit notes <span>•</span> Grid: draw <span>•</span> Drag: move <span>•</span> Right click: erase</div><span id="status" class="app-status"></span><strong id="arrProjectName" class="arr-project-name" aria-label="Composition name">Untitled</strong></div>
+
+<section id="logPanel" class="log-panel collapsed">
     <div class="log-header">
         <span>Log</span>
         <div>
@@ -77,21 +116,29 @@
 </section>
 
 <!-- PLAYER OVERLAY -->
-<div id="playerOverlay" class="player-overlay hidden" aria-hidden="true">
+<div id="playerOverlay" class="player-overlay hidden" aria-hidden="true" role="dialog" aria-modal="true" aria-label="MIDI preview">
     <div class="player-shell">
         <div class="player-header">
             <h2>Player</h2>
-            <button id="playerCloseBtn" class="btn btn-ghost" type="button">✕ Close</button>
+            <button id="playerCloseBtn" class="btn btn-ghost" type="button"><span class="material-icon" aria-hidden="true">close</span> Close</button>
         </div>
 
         <div class="player-transport">
-            <button id="ptPlay"  class="btn btn-play" type="button">▶</button>
-            <button id="ptPause" class="btn" type="button">Pause</button>
-            <button id="ptStop"  class="btn" type="button">Stop</button>
-            <div id="ptProgress" class="progress-bar"><div id="ptProgressFill" class="progress-fill"></div></div>
+            <button id="ptMixer" class="btn" type="button" title="Player mixer" aria-label="Player mixer" disabled><span class="material-icon" aria-hidden="true">tune</span></button>
+            <button id="ptPrevious" class="btn" type="button" aria-label="Previous track" title="Previous track"><span class="material-icon" aria-hidden="true">skip_previous</span></button>
+            <button id="ptPlay"  class="btn btn-play" type="button" aria-label="Play" title="Play"><span class="material-icon" aria-hidden="true">play_arrow</span></button>
+            <button id="ptPause" class="btn" type="button" aria-label="Pause" title="Pause"><span class="material-icon" aria-hidden="true">pause</span></button>
+            <button id="ptStop"  class="btn" type="button" aria-label="Stop" title="Stop"><span class="material-icon" aria-hidden="true">stop</span></button>
+            <button id="ptNext" class="btn" type="button" aria-label="Next track" title="Next track"><span class="material-icon" aria-hidden="true">skip_next</span></button>
+            <label class="arr-volume" title="When the original MIDI sounds wrong, try remapping voices to the loaded SoundFont">
+                <input id="ptCompatible" type="checkbox"> Compatible
+            </label>
+            <input id="ptProgress" type="range" min="0" max="0" value="0" step="0.01" aria-label="Playback position">
             <div class="player-time">
                 <span id="ptTimeNow">0:00</span> / <span id="ptTimeTotal">0:00</span>
             </div>
+            <label class="arr-volume">Volume <input id="ptVolume" type="range" min="0" max="100" value="100"></label>
+            <meter class="audio-meter" min="0" max="1" value="0" aria-label="Audio output level" title="Audio output level"></meter>
         </div>
 
         <div class="player-body">
@@ -109,28 +156,34 @@
             </aside>
             <main class="player-stage">
                 <div class="player-empty">
-                    <div class="player-empty-icon">🎵</div>
-                    <p>Select a track from the playlist to play it.</p>
-                    <p class="muted">Click a track → load & play. Close the player to keep editing.</p>
+                    <div class="player-empty-icon material-icon" aria-hidden="true">music_note</div>
+                    <p id="ptTrackName">No track selected</p>
+                    <button class="btn" data-local-soundfont type="button" title="Choose or switch SoundFont">SoundFont…</button>
+                    <progress data-font-progress class="font-progress" aria-label="SoundFont download progress" hidden></progress>
+                    <p id="ptAudioState" class="audio-state" role="status">Audio off · press Play</p>
+                    <p id="ptStatus" class="muted" aria-live="polite">Choose a track to preview. If voices are missing, try Compatible.</p>
                 </div>
             </main>
         </div>
     </div>
 </div>
 
-<!-- AUDIO UNLOCK -->
-<div id="audioUnlock" class="audio-unlock hidden">
-    <div class="audio-unlock-inner">
-        <div class="audio-unlock-icon">🔊</div>
-        <div class="audio-unlock-title">Click to enable audio</div>
-        <div class="audio-unlock-sub">Browser requires one click before it can play sound</div>
-        <div class="audio-unlock-progress hidden" id="audioUnlockProgress">
-            <div class="audio-unlock-progress-fill" id="audioUnlockProgressFill"></div>
-            <div class="audio-unlock-progress-label" id="audioUnlockProgressLabel">Loading…</div>
-        </div>
+<dialog id="soundFontChoice" class="arr-dialog-box app-dialog" aria-labelledby="soundFontChoiceTitle">
+    <h2 id="soundFontChoiceTitle" class="arr-dialog-title">Choose a SoundFont</h2>
+    <div class="arr-dialog-body">
+        <p>Use the included soundfont.sf2 (~31 MiB) or select an SF2/SF3 file from your device. Local files are not uploaded.</p>
+        <div class="font-library-actions"><button id="chooseBundledFont" class="btn btn-primary" type="button">Load from this site</button>
+        <button id="saveBundledFont" class="btn" type="button">Download to disk and use</button></div>
+        <label class="arr-field"><span>Local file</span><input id="startupSoundFont" type="file" accept=".sf2,.sf3"></label>
+        <div class="font-library-actions"><button id="chooseStartupFont" class="btn" type="button" disabled>Use and remember copy</button>
+        <button id="chooseFontHandle" class="btn" type="button" hidden>Link a file on disk…</button></div>
+        <strong>Remembered SoundFonts</strong><div id="savedFontList"></div><p id="fontLibraryStatus" role="status"></p>
     </div>
-</div>
-
+    <form method="dialog" class="arr-dialog-footer"><button class="btn" value="later">Edit without sound</button></form>
+</dialog>
+<input id="localSoundFont" type="file" hidden accept=".sf2,.sf3">
+<input id="importMidiChannelsInput" type="file" hidden multiple accept=".mid,.midi,audio/midi,audio/x-midi">
+<input id="openMidiInput" type="file" hidden accept=".mid,.midi,.rmi,.xmf,.mod,.s3m,.xm,.it">
 <script type="module" src="./js/main.js"></script>
 </body>
 </html>

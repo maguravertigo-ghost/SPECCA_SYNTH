@@ -1,18 +1,45 @@
+import {packProject,unpackProject} from './editor/projectFile.js';
+import {getAudioAssetFile,installProjectAudio} from './core/audioTracks.js';
+import {installNumericInputs} from './ui/numericInputs.js';
+import {openPhraseLibrary} from './ui/phraseLibrary.js';
+import {readProjectLibrary,writeProjectLibrary} from './editor/projectLibrary.js';
+import {openProjectLibrary} from './ui/projectLibrary.js';
+import {importWav} from './core/audioTracks.js';
+import {chooseNsfImport} from './ui/importNsfDialog.js';
+import {appendNsfTrace} from './editor/nsf.js';
+import { renderProjectWav } from './editor/renderWav.js';
+import { openWavExport } from './ui/exportWavDialog.js';
+import { openAudioEffects } from './ui/audioEffectsDialog.js';
+import { defaultEffects } from './editor/audioEffects.js';
+import { applyProjectEffects } from './core/synth.js';
+import { automationSummary } from './editor/automation.js';
+import { mountSoundFontLibrary } from './ui/soundFontLibrary.js';
 // js/main.js
 import { log, setStatus, wireGlobalErrorHandlers } from './core/log.js';
-import { initSynth, getSynth, getAudioContext, getSequencer } from './core/synth.js';
+import { initSynth, onAudioStatus, applyChannelVolume, getAudioContext, getSequencer, getPreviewSequencer, getOutputLevel, getMasterVolume, getSynth } from './core/synth.js';
 import { Playlist } from './playlist.js';
-import { mountPlaylistView } from './ui/playlistView.js';
 import { mountMenubar } from './ui/menubar.js';
 import { mountPlayerOverlay } from './ui/playerOverlay.js';
 import { mountPianoRoll } from './editor/pianoRoll.js';
 import { importMidi } from './editor/importMidi.js';
-import { writeMIDIFromSequence } from './editor/exportMidi.js';
+import { adaptToSoundfont } from './editor/instruments.js';
+import { writeArrangementMIDI, writeChannelMIDIFiles } from './editor/exportMidi.js';
+import { appendMidiChannels } from './editor/appendMidiChannels.js';
+import { zipStoredFiles } from './core/zipStore.js';
+import { askName, confirmAction, askUnsavedChanges } from './ui/dialogs.js';
+import { openTrackGenerator } from './ui/trackGeneratorDialog.js';
+import { openMixer } from './ui/mixer.js';
+import { createEditHistory } from './editor/history.js';
 import { Sequence } from './editor/sequence.js';
 import { openProjectSettings } from './ui/projectSettings.js';
 import { mountArranger } from './ui/arrangerView.js';
 
 wireGlobalErrorHandlers();
+installNumericInputs();
+// Keep the OS context menu out of the studio, but preserve it for real text editing.
+document.addEventListener('contextmenu', event => {
+    if (!event.target.closest?.('input[type="text"], input[type="number"], textarea, [contenteditable="true"]')) event.preventDefault();
+});
 // ---------------- Log toggle / copy ----------------
 const logPanel     = document.getElementById('logPanel');
 const toggleLogBtn = document.getElementById('toggleLogBtn');
@@ -33,106 +60,174 @@ copyLogBtn?.addEventListener('click', () => {
 
 // ---------------- Playlist ----------------
 const playlist = new Playlist();
-const playlistItemsEl = document.getElementById('playlistItems');
-
-let playlistView = null;
-if (playlistItemsEl) {
-    playlistView = mountPlaylistView(playlistItemsEl, {
-        playlist,
-        getActiveId: () => playlist.getActiveId?.(),
-        onSelect: async (item) => loadTrackIntoEditor(item),
-        onRemove: (id) => {
-            playlist.removeUserTrack?.(id);
-            playlistView?.refresh?.();
-        },
-    });
-}
-
-// ---------------- Audio unlock ----------------
-
 // ---------------- Editor state ----------------
 let pianoRoll = null;
 let currentSequence = null;
-let lastLoadedName = null;
-
-const createEmptySequence = () => {
-    const seq = Sequence.create();
-    seq.name = 'Untitled';
-    seq.tempo = 120;
-    seq.timeDivision = 480;
-    const defaultPrograms = {
-        0:  0,    // Piano (Acoustic Grand)
-        1:  33,   // Bass (Finger)
-        2:  48,   // Strings (Ensemble)
-        3:  61,   // Brass (Section)
-        4:  120,  // FX (Rain)
-        9:  0,    // Drums
-    };
-    seq.channels = [];
-    for (let ch = 0; ch < 16; ch++) {
-        seq.channels.push({
-            channel: ch,
-            program: defaultPrograms[ch] ?? 0,
-            isDrum: ch === 9,
-            volume: 100,
-            pan: 64,
-            muted: false,
-        });
-    }
-    if (!seq.patterns || seq.patterns.length === 0) {
-        const pattern = seq.addPattern({ name: 'Pattern 1', lengthTicks: 480 * 4 * 4 });  // 4 bars × 4 beats
-        seq.placePattern(pattern.id, 0);
-    }
-    return seq;
+let savedSnapshot = null;
+let currentSavedKey = null;
+const history = createEditHistory();
+let menubar;
+const syncHistory = () => {
+    menubar?.setEnabled('undo', history.canUndo);
+    menubar?.setEnabled('redo', history.canRedo);
+};
+const commitEdit = () => {
+    if (currentSequence && history.commit(currentSequence.toJSON(0))) syncHistory();
+};
+function restoreEdit(action) {
+    // Finish a live take before moving the history cursor.
+    pianoRoll?.stop();
+    const snapshot = history[action]();
+    if (!snapshot) return;
+    arrangerView?.stop(); pianoRoll?.stop();
+    currentSequence = Sequence.fromJSON(snapshot);
+    applyProjectEffects({ ...currentSequence, effects: currentSequence.effects ?? defaultEffects() });
+    const channel = pianoRoll?.getChannel();
+    if (channel != null && !currentSequence.channels.some(c => c.channel === channel)) showArranger();
+    refreshAll(); syncHistory();
+}
+const commitEffects = () => {
+    commitEdit();
+    arrangerView?.refreshAudio?.();
+    pianoRoll?.refreshAudio?.();
+};
+const showAudioEffects = () => openAudioEffects({ getSequence: () => currentSequence,
+    onChange: () => applyProjectEffects(currentSequence), onCommit: commitEffects });
+const showProjectMixer = () => openMixer({ title: 'Project mixer', showPan: true,
+    onEffects: showAudioEffects,
+    onSendCommit: commitEffects,
+    onSendChange: () => { currentSequence.effects ??= defaultEffects(); applyProjectEffects(currentSequence); },
+    getAutomation: channel => automationSummary(currentSequence.patterns.filter(p => p.channel === channel.channel)),
+    channels: currentSequence.orderedChannels().filter(c => c.kind !== 'comment'),
+    onChange: channel => {
+        applyChannelVolume(channel);
+        arrangerView?.refresh();
+        if (pianoRoll?.getChannel() === channel.channel) pianoRoll.refreshChannelMute();
+    },
+    onCommit: commitEdit,
+});
+const selectedPatterns = new Map();
+const getChannelPattern = (channel) => {
+    const selected = currentSequence?.getPattern(selectedPatterns.get(channel));
+    return selected && selected.channel === channel ? selected : currentSequence?.getChannelPattern(channel);
 };
 
-const ensureSequence = () => {
-    if (!currentSequence) {
-        currentSequence = createEmptySequence();
-        pianoRoll?.refresh();
-    }
-    return currentSequence;
-};
+const createEmptySequence = () => new Sequence({
+    name: 'Untitled', tempo: 120, timeDivision: 480,
+    channels: [{ channel: 9, name: 'Drums', program: 0, isDrum: true, volume: 100, pan: 64, muted: false }],
+});
 
-async function loadTrackIntoEditor(item) {
-    if (!item) return;
-    try {
-        setStatus(`Loading ${item.name}…`);
-        const buffer = await playlist.getBuffer(item);
-        lastLoadedName = item.name;
-        const seq = importMidi(buffer, item.name);
-        currentSequence = seq;
-        const totalNotes = seq.patterns.reduce((s, p) => s + (p.notes?.length || 0), 0);
-        log(`main: imported "${item.name}" — ${totalNotes} notes, ${seq.patterns.length} patterns @ ${seq.tempo} BPM`);
-        refreshAll();
-        setStatus(`Loaded: ${item.name}`);
-    } catch (err) {
-        log(`import failed: ${err}`, 'error');
-        setStatus('Load failed');
-    }
+function refreshProjectName() {
+    const label = document.getElementById('arrProjectName');
+    if (label) label.textContent = label.title = currentSequence?.name || 'Untitled';
 }
 
-async function bootAudio() {
-    setStatus('Loading soundfont…');
-    const initBar  = document.getElementById('initBar');
-    const initFill = document.getElementById('initFill');
-    if (initBar) initBar.style.display = 'block';
+function refreshProjectTempo() {
+    refreshProjectName();
+    const output = document.getElementById('projectBpm');
+    const tempo = currentSequence?.tempo;
+    output.value = Number.isFinite(tempo) ? String(Number(tempo.toFixed(2))) : '–';
+}
 
-    await initSynth({
-        onProgress: (p) => {
-            if (initFill) initFill.style.width = `${Math.round(p * 100)}%`;
-        },
+function mountQuickTempo() {
+    const root = document.querySelector('.project-tempo');
+    const toggle = document.getElementById('projectTempoToggle');
+    const panel = document.getElementById('quickTempoPanel');
+    const field = document.getElementById('quickTempoBpm');
+    const range = document.getElementById('quickTempoRange');
+    const close = () => { toggle.setAttribute('aria-expanded', 'false'); panel.hidden = true; };
+    toggle.addEventListener('click', () => {
+        if (!panel.hidden) { close(); return; }
+        field.value = Number((currentSequence?.tempo ?? 120).toFixed(2)); range.value = field.value;
+        panel.hidden = false; toggle.setAttribute('aria-expanded', 'true'); field.focus(); field.select();
+    });
+    field.addEventListener('input', () => { if (field.validity.valid) range.value = field.value; });
+    range.addEventListener('input', () => { field.value = range.value; });
+    panel.addEventListener('submit', event => {
+        event.preventDefault();
+        if (!currentSequence || !field.validity.valid) return;
+        const seq = currentSequence;
+        if (seq.tempo !== field.valueAsNumber) {
+            arrangerView?.stop(); pianoRoll?.stop();
+            seq.tempo = field.valueAsNumber;
+            refreshAll(); commitEdit();
+            setStatus(`Tempo: ${seq.tempo} BPM`);
+        }
+        close(); toggle.focus();
+    });
+    document.addEventListener('pointerdown', event => { if (!root.contains(event.target)) close(); });
+    root.addEventListener('keydown', event => { if (event.key === 'Escape' && !panel.hidden) { close(); toggle.focus(); } });
+}
+
+function useSequence(sequence, name = null, { keepHistory = false } = {}) {
+    pianoRoll?.stop();
+    arrangerView?.stop();
+    currentSequence = sequence;
+    currentSavedKey = null;
+    if (name) sequence.name = name;
+    refreshProjectTempo();
+    const snapshot = sequence.toJSON(0);
+    if (keepHistory) history.commit(snapshot);
+    else { history.reset(snapshot); savedSnapshot = snapshot; }
+    syncHistory();
+    selectedPatterns.clear();
+    pianoRoll?.setChannel(null);
+    arrangerView?.reset();
+    showArranger();
+}
+
+function openMidiBuffer(buffer, name) {
+    const sequence = importMidi(buffer, name);
+    const substitutes = adaptToSoundfont(sequence, getSynth()?.soundBankManager.presetList);
+    useSequence(sequence, name);
+    const totalNotes = sequence.arrangement.reduce((count, clip) => count + (sequence.getPattern(clip.patternId)?.notes.length ?? 0), 0);
+    if (substitutes) log(`MIDI import: ${substitutes} unavailable instrument(s) replaced with SoundFont presets.`, 'warn');
+    log(`main: imported "${name}" — ${totalNotes} notes, ${sequence.patterns.length} patterns @ ${Number(sequence.tempo.toFixed(2))} BPM`);
+    setStatus(totalNotes ? `Loaded: ${name}${substitutes ? ` · ${substitutes} sound fallback(s)` : ''}` : `No editable notes: ${name}`);
+}
+
+function mountAudioStatus() {
+    const button = document.getElementById('audioUnlock');
+    const statuses = [document.getElementById('audioState'), document.getElementById('ptAudioState')];
+    const fontButtons = [...document.querySelectorAll('[data-local-soundfont]')];
+    for (const choose of fontButtons) choose.addEventListener('click', () => fontLibrary.open());
+    button.addEventListener('click', () => initSynth().catch(() => {}));
+    onAudioStatus(({ state, message, progress, canSelectFont = true }) => {
+        for (const status of statuses) {
+            status.setAttribute('aria-live', progress?.loaded ? 'off' : 'polite');
+            status.textContent = status.title = message;
+            status.dataset.state = state;
+        }
+        for (const choose of fontButtons) {
+            choose.disabled = !canSelectFont;
+
+        }
+        for (const bar of document.querySelectorAll('[data-font-progress]')) {
+            bar.hidden = progress?.loaded == null;
+            if (progress?.total > 0) { bar.max = progress.total; bar.value = progress.loaded; }
+            else bar.removeAttribute('value');
+        }
+        button.disabled = state === 'loading';
+        button.hidden = state === 'ready';
+        button.textContent = state === 'error' ? 'Retry audio' : 'Enable audio';
+        if (state !== 'idle' && !progress?.loaded) log(`Audio: ${message}`, state === 'error' ? 'error' : 'info');
+        if (state === 'ready') refreshAll();
     });
 
-    const ctx = getAudioContext();
-    if (!ctx) throw new Error('AudioContext unavailable');
-
-    setStatus('Ready');
-    if (initBar) initBar.style.display = 'none';
-	
-	ensureSequence();
-	document.getElementById('logPanel')?.classList.add('collapsed');
-	requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+    const meters = [...document.querySelectorAll('.audio-meter')];
+    let level = 0;
+    setInterval(() => {
+        level = Math.max(getOutputLevel(), level * 0.75);
+        const context = getAudioContext();
+        const description = getMasterVolume() === 0 ? 'Master volume is zero'
+            : !context ? statuses[0].textContent
+            : context.state !== 'running' ? `Audio output is ${context.state}. Click Play to resume.`
+            : `Audio output · ${context.sampleRate / 1000} kHz`;
+        for (const meter of meters) {
+            meter.value = Math.min(1, Math.sqrt(level));
+            meter.title = description;
+        }
+    }, 80);
 }
 
 // ---------------- Piano roll ----------------
@@ -150,6 +245,7 @@ function stopAllPlayback() {
 }
 
 const showArranger = () => {
+    pianoRoll?.stop();
     stopAllPlayback();
     if (arrangerRoot) arrangerRoot.style.display = 'flex';
     if (editorRoot)   editorRoot.style.display = 'none';
@@ -168,6 +264,7 @@ const showPianoRoll = () => {
 };
 
 function refreshAll() {
+    refreshProjectTempo();
     pianoRoll?.refresh?.();
     arrangerView?.refresh?.();
 }
@@ -176,104 +273,183 @@ function refreshAll() {
 if (editorRoot) {
     pianoRoll = mountPianoRoll(editorRoot, {
         getSequence:          () => currentSequence,
-        getActivePatternId:   () => currentSequence?.patterns?.[0]?.id,
-        onNoteChange:         () => {},
-        onRequestNewSequence: () => ensureSequence(),
+        getChannelPattern,
+        onPatternSelect: (channel, id) => selectedPatterns.set(channel, id),
+        onEdit: commitEdit,
+        onMixer: showProjectMixer,
+        onAudioEffects: showAudioEffects,
+        onInstrumentChange: () => arrangerView?.refresh(),
         onBackToArranger:     () => showArranger(),
     });
 }
 if (arrangerRoot) {
     arrangerView = mountArranger(arrangerRoot, {
         getSequence: () => currentSequence,
-        onOpenPattern: (pid) => {
-            pianoRoll?.setActivePattern?.(pid);
+        getChannelPattern,
+        onSelectPattern: (channel, id) => selectedPatterns.set(channel, id),
+        onEdit: commitEdit,
+        onTempoEdit: () => { refreshProjectTempo(); pianoRoll?.refresh(); },
+        onMixer: showProjectMixer,
+        onAudioEffects: showAudioEffects,
+        onOpenChannel: (channel, patternId, placement) => {
+            if (patternId) selectedPatterns.set(channel, patternId);
+            if (!currentSequence.getChannelPattern(channel)) { currentSequence.ensureChannelPattern(channel); commitEdit(); }
+            pianoRoll?.setChannel(channel, placement);
             showPianoRoll();
         },
     });
 }
 // Default view: arranger
-showArranger();
+useSequence(createEmptySequence());
 
 // ---------------- Local project save/load ----------------
-const STORAGE_KEY = 'spessa_projects_v1';
-const readProjects = () => {
-    try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {}; }
-    catch { return {}; }
-};
-const writeProjects = (obj) => localStorage.setItem(STORAGE_KEY, JSON.stringify(obj));
+const readProjects = readProjectLibrary;
+const writeProjects = writeProjectLibrary;
 
-const saveProjectToLocal = () => {
+const saveProjectToLocal = async () => {
     const seq = currentSequence;
     if (!seq) { log('Save: nothing to save', 'warn'); return; }
-    const name = prompt('Project name:', lastLoadedName || 'My Loop');
-    if (!name) return;
+    const name = await askName('Save project', 'Name', seq.name);
+    if (!name || currentSequence !== seq) return;
     const projects = readProjects();
-    projects[name] = {
-        seq: {
-            name: seq.name,
-            tempo: seq.tempo,
-            timeDivision: seq.timeDivision,
-            channels: seq.channels?.map(c => ({ ...c })),
-            patterns: seq.patterns?.map(p => ({
-                id: p.id, name: p.name, lengthTicks: p.lengthTicks,
-                notes: (p.notes || []).map(n => ({ ...n })),
-            })),
-            arrangement: seq.arrangement?.map(x => ({ ...x })) || [],
-        },
+    const entry = {
+        seq: { ...JSON.parse(seq.toJSON()), name },
         timestamp: Date.now(),
     };
-    writeProjects(projects);
+    try { writeProjects({ ...projects, [name]: entry }); }
+    catch (error) { log(`Save failed: ${error}`, 'error'); setStatus('Could not save project'); return; }
+    seq.name = name;
+    refreshProjectName();
+    currentSavedKey = name;
+    arrangerView?.refresh();
+    savedSnapshot = seq.toJSON(0);
+    commitEdit();
     log(`main: project saved "${name}"`);
     setStatus(`Saved: ${name}`);
+    return true;
 };
 
-const openProjectDialog = () => {
-    const projects = readProjects();
-    const names = Object.keys(projects);
-    if (!names.length) { log('Open: no saved projects', 'warn'); return; }
+const openProjectDialog = () => openProjectLibrary({
+    onOpen: async name => {
+        const previous = currentSequence;
+        if (previous && previous.toJSON(0) !== savedSnapshot) {
+            const action = await askUnsavedChanges('opening another project');
+            if (action === 'cancel' || currentSequence !== previous) return false;
+            if (action === 'save' && !await saveProjectToLocal()) return false;
+        }
+        if (currentSequence !== previous) return false;
+        const entry = readProjects()[name];
+        if (!entry) throw new Error('This saved project no longer exists.');
+        useSequence(Sequence.fromJSON(entry.seq), name);
+        currentSavedKey = name;
+        log(`main: project loaded "${name}"`); setStatus(`Loaded: ${name}`);
+        return true;
+    },
+    onRename: (oldName, newName) => {
+        if (currentSavedKey !== oldName || !currentSequence) return;
+        currentSavedKey = newName;
+        currentSequence.name = newName;
+        if (savedSnapshot) { const saved = JSON.parse(savedSnapshot); saved.name = newName; savedSnapshot = JSON.stringify(saved); }
+        // Only rename the working copy: do not replace unsaved notes with the stored snapshot.
+        commitEdit(); refreshAll();
+    },
+    onDelete: name => { if (currentSavedKey === name) currentSavedKey = null; },
+});
 
-    const overlay = document.createElement('div');
-    overlay.className = 'pr-picker-overlay';
-    overlay.innerHTML = `
-        <div class="pr-picker-box">
-            <div class="pr-picker-title">Open Project</div>
-            <div class="pr-picker-list" id="projList"></div>
-            <button class="btn btn-primary pr-picker-close" id="projCancel" type="button">Cancel</button>
-        </div>
-    `;
-    document.body.appendChild(overlay);
-    overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
-    overlay.querySelector('#projCancel').addEventListener('click', () => overlay.remove());
+async function generateProject(type) {
+    const previous = currentSequence;
+    if (previous?.patterns.length || previous?.arrangement.length) {
+        if (!await confirmAction('Save before generating?',
+            'The generator will create a new project. Save your current project locally before opening the generator.', 'Save and continue')) return;
+        if (currentSequence !== previous || !await saveProjectToLocal()) return;
+    }
+    if (currentSequence !== previous) return;
+    const sequence = await openTrackGenerator(type);
+    if (!sequence || currentSequence !== previous) return;
+    adaptToSoundfont(sequence, getSynth()?.soundBankManager.presetList);
+    useSequence(sequence, null, { keepHistory: true });
+    setStatus(`Generated: ${sequence.name}`);
+    log(`Generated ${sequence.name} — ${sequence.arrangement.length} editable clips`);
+}
 
-    const list = overlay.querySelector('#projList');
-    names.forEach((n) => {
-        const item = document.createElement('button');
-        item.type = 'button';
-        item.className = 'pr-picker-item';
-        item.textContent = n;
-        item.addEventListener('click', () => {
-            const seq = Sequence.create();
-            const s = projects[n].seq;
-            seq.name = s.name || n;
-            seq.tempo = s.tempo || 120;
-            seq.timeDivision = s.timeDivision || 480;
-            seq.channels = (s.channels || []).map(c => ({ ...c }));
-            seq.patterns = (s.patterns || []).map(p => ({ ...p, notes: (p.notes || []).map(x => ({ ...x })) }));
-            seq.arrangement = (s.arrangement || []).map(x => ({ ...x }));
-            currentSequence = seq;
-            refreshAll();
-            lastLoadedName = n;
-            overlay.remove();
-            log(`main: project loaded "${n}"`);
-            setStatus(`Loaded: ${n}`);
-        });
-        list.appendChild(item);
-    });
-};
+function downloadFile(data, type, name) {
+    const url = URL.createObjectURL(new Blob([data], { type }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+function exportProjectMidi(splitTracks) {
+    if (!currentSequence) return;
+    try {
+        const midi = writeArrangementMIDI(currentSequence, { splitTracks });
+        downloadFile(midi, 'audio/midi', `${midiBaseName()}${splitTracks ? '-tracks' : ''}.mid`);
+    } catch (error) {
+        log(`Save As MIDI failed: ${error}`, 'error');
+        setStatus(error.message);
+    }
+}
+
+const midiBaseName = () => (currentSequence.name || 'Untitled').replace(/\.midi?$/i, '');
+
+function exportChannelFiles() {
+    if (!currentSequence) return;
+    try {
+        const files = writeChannelMIDIFiles(currentSequence);
+        if (!files.length) { setStatus('No placed MIDI notes to export.'); return; }
+        downloadFile(zipStoredFiles(files), 'application/zip', `${midiBaseName()}-channels.zip`);
+        setStatus(`Exported ${files.length} MIDI channel file(s)`);
+    } catch (error) {
+        log(`MIDI ZIP export failed: ${error}`, 'error');
+        setStatus(error.message);
+    }
+}
+
+async function exportPortableProject(){
+    if(!currentSequence)return;
+    const sequence=Sequence.fromJSON(currentSequence.toJSON());
+    const filename=(sequence.name||'Untitled').replace(/[<>:"/\\|?*\x00-\x1f]/g,'_')+'.specca';
+    try{
+        const handle=window.showSaveFilePicker?await window.showSaveFilePicker({suggestedName:filename,types:[{description:'SPECCA project',accept:{'application/json':['.specca']}}]}):null;
+        setStatus('Packing project and WAV assets…');
+        const blob=await packProject(sequence,getAudioAssetFile);
+        if(handle){const writable=await handle.createWritable();try{await writable.write(blob);await writable.close();}catch(error){await writable.abort().catch(()=>{});throw error;}}
+        else{const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+        setStatus('Project exported · WAV included · SoundFont must be shared separately.');
+    }catch(error){if(error.name!=='AbortError'){setStatus(`Project export failed: ${error.message}`);log(String(error),'error');}}
+}
+const portableProjectInput=document.createElement('input');portableProjectInput.type='file';portableProjectInput.accept='.specca';portableProjectInput.hidden=true;document.body.append(portableProjectInput);
+portableProjectInput.addEventListener('change',async()=>{
+    const file=portableProjectInput.files[0];portableProjectInput.value='';if(!file)return;
+    const previous=currentSequence;
+    try{
+        const imported=await unpackProject(file);
+        if(currentSequence!==previous)return;
+        if(previous&&previous.toJSON(0)!==savedSnapshot){const action=await askUnsavedChanges('importing a project');if(action==='cancel'||currentSequence!==previous)return;if(action==='save'&&!await saveProjectToLocal())return;}
+        if(currentSequence!==previous)return;
+        await installProjectAudio(imported.sequence,imported.audio);
+        if(currentSequence!==previous)return;
+        useSequence(imported.sequence);savedSnapshot=null;syncHistory();
+        setStatus(`Imported: ${imported.sequence.name} · Save to keep in this browser. Use the original SoundFont for matching sound.`);
+    }catch(error){setStatus(`Project import failed: ${error.message}`);log(String(error),'error');}
+});
 
 // ---------------- Menubar ----------------
-const menubar = mountMenubar({
-    new: () => {
+menubar = mountMenubar({
+    importProject:()=>portableProjectInput.click(),
+    exportProject:exportPortableProject,
+    patternLibrary: openPhraseLibrary,
+    new: async () => {
+        const previous = currentSequence;
+        if (previous && previous.toJSON(0) !== savedSnapshot) {
+            const action = await askUnsavedChanges();
+            if (action === 'cancel' || currentSequence !== previous) return;
+            if (action === 'save' && !await saveProjectToLocal()) return;
+        }
         openProjectSettings({
             title: 'New Project',
             initial: { name: 'Untitled', bpm: 120, bars: 4, steps: 16 },
@@ -281,88 +457,59 @@ const menubar = mountMenubar({
                 const seq = createEmptySequence();
                 seq.name = name;
                 seq.tempo = bpm;
-                seq.patterns[0].name = 'Pattern 1';
-                seq.patterns[0].lengthTicks = 480 * steps / 4 * bars
-                currentSequence = seq;
-                lastLoadedName = null;
-                refreshAll();
-                pianoRoll?.setGrid?.({ bars, steps });
+                seq.stepsPerBar = steps;
+                seq.patternLengthTicks = seq.ticksPerBar * bars;
+                useSequence(seq);
                 setStatus(`New project: ${name}`);
                 log(`main: new project "${name}" ${bpm}BPM ${bars}bars × ${steps}steps`);
             },
         });
     },
-    open: () => {
-        log('Menu: Open MIDI…');
-        const input = document.getElementById('fileInput');
-        if (!input) return;
-        input.onchange = async (e) => {
-            const files = Array.from(e.target.files || []);
-            if (!files.length) return;
-            for (const f of files) {
-                try { await playlist.addUserFile?.(f); }
-                catch (err) { log(`Add failed: ${err}`, 'error'); }
+    openProject: openProjectDialog,
+    open: () => document.getElementById('openMidiInput')?.click(),
+    importNsf: async () => {
+        const project=currentSequence;if(!project)return;
+        const offsetTick=arrangerView?.getCursorTick()??0;
+        arrangerView?.pause();pianoRoll?.stop();stopAllPlayback();
+        const choice=await chooseNsfImport({offsetTick});if(!choice||currentSequence!==project)return;
+        try{
+            let dpcmAsset=null;
+            if(choice.trace.dpcmAudio){
+                setStatus('Saving DPCM audio layer in this browser…');
+                await initSynth();if(currentSequence!==project)return;
+                const name=`${choice.trace.header.title||'NSF'} #${choice.trace.song} - DPCM.wav`;
+                dpcmAsset=await importWav(new File([choice.trace.dpcmAudio.buffer],name,{type:'audio/wav'}),getAudioContext());
+                if(currentSequence!==project)return;
             }
-            playlistView?.refresh?.();
-            const first = playlist.items?.[0];
-            if (first) await loadTrackIntoEditor(first);
-            input.value = '';
-        };
-        input.click();
+            const {sequence,count,noteCount,audioCount}=appendNsfTrace(project,choice.trace,{offsetTick:choice.offsetTick,title:choice.trace.header.title||'NSF',song:choice.trace.song,dpcmAsset});
+            arrangerView?.stop();currentSequence=sequence;commitEdit();showArranger();
+            setStatus(`NSF imported: ${count} editable Chiptune lanes, ${noteCount} note segments${audioCount?' + DPCM audio layer':choice.trace.dpcm?' · DPCM not included':''}`);
+        }catch(error){setStatus(error.message);log(`NSF import: ${error}`,'error');}
     },
+    importWav: () => { showArranger(); arrangerView?.importWav(); },
+    importChannels: () => document.getElementById('importMidiChannelsInput').click(),
 
+    composeTrack: () => generateProject('compose'),
+    varyTrack: () => generateProject('variation'),
+    recomposeTrack: () => generateProject('recompose'),
     save: saveProjectToLocal,
-    saveAs: () => {
-        log('Menu: Save As MIDI…');
-        if (!currentSequence) { log('Save As: nothing to save', 'warn'); return; }
-        try {
-            const midiBuf = writeMIDIFromSequence(currentSequence, { playMode: 'track', useAnchor: true });
-            const blob = new Blob([midiBuf], { type: 'audio/midi' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            const base = lastLoadedName || currentSequence.name || 'untitled';
-            a.download = base.endsWith('.mid') ? base : `${base}.mid`;
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            URL.revokeObjectURL(url);
-            log(`Menu: saved ${a.download} (${midiBuf.byteLength} bytes)`);
-        } catch (err) {
-            log(`Save As failed: ${err}`, 'error');
-        }
+    saveAs: () => exportProjectMidi(false),
+    saveTracks: () => exportProjectMidi(true),
+    saveChannelFiles: exportChannelFiles,
+    exportWav: () => {
+        pianoRoll?.stop(); arrangerView?.stop(); stopAllPlayback();
+        const sequence=Sequence.fromJSON(currentSequence.toJSON());
+        const filename=`${midiBaseName()}.wav`;
+        openWavExport({render:options=>renderProjectWav(sequence,options),download:buffer=>downloadFile(buffer,'audio/wav',filename)});
     },
 
-    undo: () => log('Menu: Undo (TODO)'),
-    redo: () => log('Menu: Redo (TODO)'),
-    cut:  () => {
-        const sel = pianoRoll?.getSelection?.() || [];
-        if (!sel.length) return;
-        window.__prClipboard = pianoRoll.copySelection();
-        pianoRoll.deleteSelection();
-        log(`Menu: cut ${sel.length} notes`);
-    },
-    copy: () => {
-        const sel = pianoRoll?.getSelection?.() || [];
-        if (!sel.length) return;
-        window.__prClipboard = pianoRoll.copySelection();
-        log(`Menu: copied ${sel.length} notes`);
-    },
-    paste: () => {
-        if (window.__prClipboard?.length) {
-            pianoRoll?.pasteNotes(window.__prClipboard);
-            log(`Menu: pasted ${window.__prClipboard.length} notes`);
-        }
-    },
-    del: () => {
-        const sel = pianoRoll?.getSelection?.() || [];
-        if (sel.length) {
-            pianoRoll.deleteSelection();
-            log(`Menu: deleted ${sel.length} notes`);
-        }
-    },
+    undo: () => restoreEdit('undo'),
+    redo: () => restoreEdit('redo'),
+    cut: () => arrangerView?.editClips('cut') || pianoRoll?.editNotes('cut'),
+    copy: () => arrangerView?.editClips('copy') || pianoRoll?.editNotes('copy'),
+    paste: () => arrangerView?.editClips('paste') || pianoRoll?.editNotes('paste'),
+    del: () => arrangerView?.editClips('delete') || pianoRoll?.editNotes('delete'),
 
-    mixer: () => pianoRoll?.openMixer?.(),
     openPlayer: () => playerOverlay?.open(),
     savePlaylist: () => {
         const items = (playlist.items || []).map(i => ({ name: i.name }));
@@ -375,53 +522,119 @@ const menubar = mountMenubar({
         log('Menu: playlist saved');
     },
     clearPlaylist: () => {
-        playlist.clearUserTracks?.();
-        playlistView?.refresh?.();
+        playerOverlay?.clear();
         log('Menu: playlist cleared');
     },
 	projectSettings: () => {
         const seq = currentSequence;
         openProjectSettings({
             title: 'Project Settings',
+            onSoundFont: () => fontLibrary.open(),
             initial: {
                 name:  seq?.name  || 'Untitled',
                 bpm:   seq?.tempo || 120,
-                bars:  Math.max(1, Math.round((seq?.patterns?.[0]?.lengthTicks || 1920) / (480 * 4))),
-                steps: 4,
+                bars: Math.max(1, Math.round(seq.patternLengthTicks / seq.ticksPerBar)),
+                steps: seq.stepsPerBar,
             },
             onApply: ({ name, bpm, bars, steps }) => {
                 if (!seq) return;
+                if (seq.tempo !== bpm) { arrangerView?.stop(); pianoRoll?.stop(); }
                 seq.name  = name;
                 seq.tempo = bpm;
-                seq.patterns.forEach(p => p.lengthTicks = 480 * steps * bars);
+                seq.stepsPerBar = steps;
+                seq.patternLengthTicks = seq.ticksPerBar * bars;
                 refreshAll();
-                pianoRoll?.setGrid?.({ bars, steps });
+                commitEdit();
                 setStatus(`Settings updated: ${bpm}BPM ${bars}×${steps}`);
             },
         });
     },
 });
 
+syncHistory();
+document.addEventListener('keydown', e => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || document.querySelector('dialog[open], .arr-dialog-overlay') ||
+        document.querySelector('.menubar')?.inert || e.target.closest?.('input, textarea, select, [contenteditable]')) return;
+    if (e.code === 'KeyZ' || e.code === 'KeyY') {
+        e.preventDefault(); restoreEdit(e.shiftKey || e.code === 'KeyY' ? 'redo' : 'undo');
+    }
+});
+
+const midiInput = document.getElementById('openMidiInput');
+midiInput?.addEventListener('change', async () => {
+    const file = midiInput.files?.[0];
+    midiInput.value = '';
+    if (!file) return;
+    try { openMidiBuffer(await file.arrayBuffer(), file.name); }
+    catch (err) {
+        log(`import failed: ${err}`, 'error');
+        setStatus('Load failed');
+    }
+});
+
+const channelMidiInput = document.getElementById('importMidiChannelsInput');
+channelMidiInput.addEventListener('change', async () => {
+    const files = [...channelMidiInput.files];
+    channelMidiInput.value = '';
+    const project = currentSequence;
+    if (!files.length || !project) return;
+    try {
+        const sources = [];
+        for (const file of files) {
+            try { sources.push(importMidi(await file.arrayBuffer(), file.name)); }
+            catch { throw new Error(`Could not read ${file.name} as MIDI.`); }
+        }
+        if (currentSequence !== project) return;
+        const { sequence, count } = appendMidiChannels(project, sources);
+        if (!count) { setStatus('No notes in the selected MIDI files.'); return; }
+        // Adapt only the incoming channels, never the instruments already in the project.
+        const existing = new Set(project.orderedChannels().map(c => c.channel));
+        adaptToSoundfont({ channels: sequence.channels.filter(c => !existing.has(c.channel) && c.created !== false) }, getSynth()?.soundBankManager.presetList);
+        arrangerView?.stop();
+        currentSequence = sequence;
+        commitEdit();
+        showArranger();
+        setStatus(`Imported ${count} MIDI channel(s)`);
+    } catch (err) {
+        log(`Import MIDI channels failed: ${err}`, 'error');
+        setStatus(err.message);
+    }
+});
+
 // ---------------- Player overlay ----------------
 const playerOverlay = mountPlayerOverlay({
     playlist,
-    onSelectTrack: (item) => loadTrackIntoEditor(item),
-    onRequestInit: () => playlistView?.refresh?.(),
-    onLoaded: () => playlistView?.refresh?.(),
+    onOpen: () => {
+        pianoRoll?.stop();
+        arrangerView?.stop();
+        editorRoot.inert = arrangerRoot.inert = document.querySelector('.menubar').inert = true;
+    },
+    onClose: () => { editorRoot.inert = arrangerRoot.inert = document.querySelector('.menubar').inert = false; },
 });
 
 // ---------------- Init UI ----------------
-await playlist.load();          // ← подхватывает demo.mid и сохранённые треки
-playlistView?.refresh?.();
+await playlist.load();
 
-bootAudio();                    // initSynth сам покажет оверлей, дождётся 1 клика и скроется
+const fontLibrary = mountSoundFontLibrary({
+    beforeSwitch: () => {
+        // An early local choice may be replacing a stalled bundled download.
+        if (!getSynth()) return;
+        getPreviewSequencer()?.pause();
+        arrangerView?.stop(); pianoRoll?.stop();
+    },
+    report: setStatus,
+});
+mountAudioStatus();
+mountQuickTempo();
+await fontLibrary.restore();
+logPanel?.classList.add('collapsed');
 
 log('main: shell ready');
 
 // js/main.js — в самом конце
 const srSelect = document.getElementById('sampleRateSelect');
 if (srSelect) {
-    const saved = localStorage.getItem('midi-player.sampleRate') || '44100';
+    const saved = localStorage.getItem('midi-player.sampleRate') || 'auto';
     srSelect.value = saved;
     srSelect.addEventListener('change', () => {
         localStorage.setItem('midi-player.sampleRate', srSelect.value);
