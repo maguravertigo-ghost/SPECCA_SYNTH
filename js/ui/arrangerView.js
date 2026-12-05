@@ -1,3 +1,4 @@
+import {patternPalette} from '../editor/patternNames.js';
 import {CHANNEL_COLORS as COLORS} from '../editor/channelColors.js';
 import {openArrangementForm} from './arrangementForm.js';
 import {shiftEmptyBar} from '../editor/arrangementForm.js';
@@ -801,11 +802,18 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
         dialog.querySelector('[data-act="solo"]').disabled = info.kind === 'comment';
         const focus = dialog.querySelector('[data-act="pattern"]');
         const active = getChannelPattern?.(ch);
-        focus.textContent = `Draw pattern: ${active?.name ?? 'New pattern'} ▾`;
+        const palette=patternPalette(s,ch);
+        const selectedOption=palette.find(p=>p.id===active?.id);
+        focus.textContent = `Draw pattern: ${selectedOption?.label ?? active?.name ?? 'New pattern'}${selectedOption?.phrases?' '+selectedOption.phrases:''} ▾`;
         const options = dialog.querySelector('.arr-pattern-options');
-        for (const pattern of s.patterns.filter(p => p.channel === ch)) {
+        for (const item of palette) {
+            const pattern=s.getPattern(item.id);
             const option = document.createElement('button');
-            option.type = 'button'; option.className = 'arr-menu-item'; option.textContent = pattern.name + ((s.arrangementForm?.assignments?.[pattern.id]?.length)?` · [${s.arrangementForm.assignments[pattern.id].join(', ')}]`:'');
+            option.type = 'button'; option.className = 'arr-menu-item arr-pattern-palette-item';
+            const name=document.createElement('span');name.textContent=item.label;
+            const phrases=document.createElement('span');phrases.className='arr-pattern-phrases';phrases.textContent=item.phrases;
+            option.append(name,phrases);option.dataset.pattern=pattern.id;
+            option.title=`${pattern.name} · ID ${pattern.id}${item.phrases?' · '+item.phrases:''}`;
             option.setAttribute('aria-pressed', String(pattern.id === active?.id));
             option.addEventListener('click', () => {
                 focusPattern(ch, pattern.id);

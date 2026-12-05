@@ -14,3 +14,12 @@ export function patternOptions(patterns){
     const counts=new Map();for(const p of patterns)counts.set(p.name,(counts.get(p.name)??0)+1);
     return patterns.map((p,index)=>({id:p.id,label:counts.get(p.name)>1?`${p.name} [#${index+1}]`:p.name}));
 }
+
+export function patternPalette(sequence,channel){
+    const patterns=[...new Map(sequence.patterns.filter(p=>p.channel===channel).map(p=>[p.id,p])).values()];
+    return patternOptions(patterns).map(option=>{
+        const assigned=sequence.arrangementForm?.assignments?.[option.id]??[];
+        const letters=[...'ABCD'].filter(letter=>assigned.includes(letter));
+        return {...option,phrases:letters.length?`[${letters.join(', ')}]`:''};
+    });
+}

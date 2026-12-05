@@ -1525,3 +1525,6 @@ body .log-box { -webkit-user-select:none; user-select:none; }
 .form-pattern-name { display:block; color:var(--channel-color); font-weight:600; overflow-wrap:anywhere; }
 .form-pattern-row small { display:block; color:var(--text-mut); margin-top:4px; }
 .form-matrix .form-pattern-row td:not(:first-child) { text-align:center; }
+.arr-pattern-palette-item { display:flex; align-items:center; justify-content:space-between; gap:18px; }
+.arr-pattern-palette-item > span:first-child { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+.arr-pattern-phrases { flex-shrink:0; color:#ffdc65; }
