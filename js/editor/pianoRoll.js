@@ -1217,7 +1217,7 @@ export function mountPianoRoll(rootEl, opts = {}) {
         const kind = channel.isDrum ? 'drums' : 'melodic';
         const choice = await chooseGeneratedNotes({ isDrum: channel.isDrum, hasNotes: pattern.notes.length > 0,
             localContext:{...melodyHarmonySources(seq,pattern,state),lengthTicks:pattern.lengthTicks,ticksPerBar:seq.ticksPerBar,sourceNotes:pattern.notes.map(({key,tick,dur,vel})=>({key,tick,dur,vel}))},
-            spectrum:reference.audio?.length?{lengthTicks:pattern.lengthTicks,msToTicks:ms=>seq.secondsToTicks(seq.ticksToSeconds(reference.origin)+ms/1000)-reference.origin,load:signal=>buildGhostSpectrogram(seq,reference,{signal})}:null,
+            spectrum:reference.audio?.length?{lengthTicks:pattern.lengthTicks,msToTicks:ms=>seq.secondsToTicks(seq.ticksToSeconds(reference.origin)+ms/1000)-reference.origin,load:(signal,options={})=>buildGhostSpectrogram(seq,reference,{signal,...options})}:null,
             defaults: generationDefaults[kind],preview:{timeDivision:seq.timeDivision,bpm:seq.tempo,
                 prepare:()=>prepareManualVoice(seq,channel),
                 startVoice:(key,vel,isCurrent)=>startManualVoice(seq,channel,key,vel,isCurrent),
