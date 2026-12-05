@@ -1,3 +1,4 @@
+import {LOCAL_PRESETS,generateLocalMelody} from '../editor/localMelody.js';
 import {rememberDialogControls} from './dialogSession.js';
 import {readPhraseLibrary} from '../core/phraseLibraryStore.js';
 import {openPhraseLibrary} from './phraseLibrary.js';
@@ -11,7 +12,7 @@ const MODES = {
     recompose: { title: 'New melody in a MIDI arrangement', help: 'Write new melodic parts and harmony in the source clips. Keep the instruments, timing of the clips, tempo changes and drums.' },
 };
 
-export async function openTrackGenerator(type) {
+export async function openTrackGenerator(type,{project=null}={}) {
     let library={version:1,sources:[],phrases:[]},libraryError='';
     try{library=await readPhraseLibrary();}catch(error){libraryError=error.message;}
     const spec = MODES[type];
@@ -23,6 +24,15 @@ export async function openTrackGenerator(type) {
             <h2 class="arr-dialog-title" id="trackGeneratorTitle">${spec.title}</h2>
             <div class="arr-dialog-body">
                 <p class="muted">${spec.help} All processing is local.</p>
+                ${type==='compose'?`<label class="arr-field"><span>Composition</span><select name="compositionMode"><option value="classic">Classic · independent parts</option><option value="phrase">Phrase ensemble · 5 linked parts</option></select></label>
+                <fieldset data-base-phrase hidden><legend>Shared base phrase</legend>
+                <label class="arr-field"><span>Base phrase</span><select name="basePhrase"></select></label>
+                <label class="arr-field"><span>Local preset</span><select name="phrasePreset"></select></label>
+                <label class="arr-field"><span>Phrase variation</span><input name="phraseVariation" type="range" min="0" max="100" value="35"><output data-phrase-variation>35%</output></label>
+                <svg data-base-preview viewBox="0 0 600 140" role="img" aria-label="Base phrase preview"></svg>
+                <p class="muted" data-base-info></p><button type="button" class="btn" data-manage-base>Manage / add MIDI phrases…</button>
+                <p class="muted">Lead + chords + bass + arpeggio share a phrase-derived four-bar harmony. Drums use the style/groove preset. Source bars are fitted to 4/4. Short phrases repeat; long phrases use their first four bars. Lead pitches adapt to the harmony. Development controls section variations. New editable project; no AI / network.</p>
+                </fieldset>`:''}
                 ${type !== 'variation' ? `<label class="arr-field"><span>Style</span><select name="style"></select></label>
                     <label class="arr-field"><span>Mood</span><select name="mood"><option value="bright">Bright</option><option value="calm">Calm</option><option value="dramatic">Dramatic</option></select></label>
                     <label class="arr-field"><span>Key</span><select name="tonic"></select></label>` : ''}
@@ -46,23 +56,62 @@ export async function openTrackGenerator(type) {
         if (fields.tonic) fields.tonic.replaceChildren(...TONICS.map((name, i) => new Option(name, i)));
         if (fields.groove) fields.groove.append(...DRUM_GROOVES.map(args => new Option(...args)));
         if (fields.bpm) fields.style.addEventListener('change', () => { fields.bpm.value = TRACK_STYLES[fields.style.value].bpm; });
+        const basePhrases=new Map();
+        if(type==='compose'){
+            for(const p of project?.patterns??[]){const ch=project.channels.find(c=>c.channel===p.channel);if(!ch||ch.isDrum||ch.kind==='audio'||ch.kind==='comment'||!p.notes.length)continue;basePhrases.set(`project:${p.id}`,{name:`Project · ${ch.name||'Channel'} · ${p.name}`,lengthTicks:p.lengthTicks,ticksPerBar:project.ticksPerBar,notes:p.notes.map(({key,tick,dur,vel})=>({key,tick,dur,vel}))});}
+            fields.phrasePreset.replaceChildren(...Object.entries(LOCAL_PRESETS).map(([id,p])=>new Option(p.name,id)));
+        }
+        function updateBasePreview(){
+            if(type!=='compose')return;
+            const phrase=basePhrases.get(fields.basePhrase.value),generated=!phrase;
+            fields.phrasePreset.disabled=!generated;
+            const notes=phrase?.notes??generateLocalMelody({...LOCAL_PRESETS[fields.phrasePreset.value],lengthTicks:7680,ticksPerBar:1920,seed:fields.seed.value,tonic:Number(fields.tonic.value),mode:fields.mood.value==='dramatic'?'minor':'major'});
+            const length=phrase?.lengthTicks??7680,svg=dialog.querySelector('[data-base-preview]');svg.replaceChildren();
+            for(const n of notes.slice(0,4096)){const r=document.createElementNS('http://www.w3.org/2000/svg','rect');for(const [k,v] of Object.entries({x:n.tick/length*600,y:130-n.key/127*120,width:Math.max(1,n.dur/length*600),height:3,fill:'#79caba'}))r.setAttribute(k,v);svg.append(r);}
+            dialog.querySelector('[data-base-info]').textContent=`${phrase?.name??'Generated local phrase'} · ${notes.length} notes · source preview before harmonic adaptation. Result: 5 editable channels.`;
+            dialog.querySelector('[data-phrase-variation]').textContent=fields.phraseVariation.value+'%';
+        }
+        function refreshBasePhrases(){
+            if(type!=='compose')return;
+            for(const key of basePhrases.keys())if(key.startsWith('library:'))basePhrases.delete(key);
+            for(const p of library.phrases.filter(p=>p.role!=='drums'&&p.beatsPerBar===4))basePhrases.set(`library:${p.id}`,{name:`Library · ${p.name}`,lengthTicks:p.bars*1920,ticksPerBar:1920,notes:p.notes.map(n=>({key:n.key,tick:Math.round(n.beat*480),dur:Math.max(1,Math.round(n.duration*480)),vel:n.vel??n.velocity??85}))});
+            const old=fields.basePhrase.value;fields.basePhrase.replaceChildren(new Option('Generate a new local phrase',''),...[...basePhrases].map(([id,p])=>new Option(p.name,id)));
+            if(basePhrases.has(old))fields.basePhrase.value=old;
+            updateBasePreview();
+        }
         fields.seed.value = Math.floor(Math.random() * 4294967296);
-        function refreshLibrary(){if(type!=='compose')return;const value=fields.libraryCollection.value;fields.libraryCollection.replaceChildren(new Option('All collections',''),...[...new Set(library.sources.map(s=>s.collection))].sort().map(c=>new Option(c,c)));if([...fields.libraryCollection.options].some(o=>o.value===value))fields.libraryCollection.value=value;
+        function refreshLibrary(){if(type!=='compose')return;refreshBasePhrases();const value=fields.libraryCollection.value;fields.libraryCollection.replaceChildren(new Option('All collections',''),...[...new Set(library.sources.map(s=>s.collection))].sort().map(c=>new Option(c,c)));if([...fields.libraryCollection.options].some(o=>o.value===value))fields.libraryCollection.value=value;
             const sourceIds=new Set(library.sources.filter(s=>!fields.libraryCollection.value||s.collection===fields.libraryCollection.value).map(s=>s.id));const pool=library.phrases.filter(p=>sourceIds.has(p.sourceId)&&p.beatsPerBar===4);dialog.querySelector('[data-library-summary]').textContent=libraryError||`${library.sources.length} sources · ${library.phrases.length} phrases · ${pool.length} compatible in selection (${['lead','chords','bass','drums'].map(r=>`${r}: ${pool.filter(p=>p.role===r).length}`).join(', ')}).`;
         }
         if(type==='compose'){fields.libraryCollection.onchange=refreshLibrary;fields.libraryVariation.oninput=()=>{dialog.querySelector('[data-variation]').value=fields.libraryVariation.value+'%';};dialog.querySelector('[data-manage-library]').onclick=async()=>{await openPhraseLibrary();try{library=await readPhraseLibrary();libraryError='';}catch(error){libraryError=error.message;}if(dialog.open)refreshLibrary();};refreshLibrary();}
-        const wantsMIDI = () => type !== 'compose' || fields.sourceUse.value !== 'none';
+        const wantsMIDI = () => type !== 'compose' || (fields.compositionMode.value!=='phrase'&&fields.sourceUse.value !== 'none');
         const showMIDI = () => {
             dialog.querySelector('[data-midi-field]').hidden = !wantsMIDI();
             fields.midi.required = wantsMIDI();
         };
         fields.sourceUse?.addEventListener('change', showMIDI);
+        function updateComposition(){
+            if(type!=='compose')return;
+            const linked=fields.compositionMode.value==='phrase';
+            dialog.querySelector('[data-base-phrase]').hidden=!linked;
+            fields.sourceUse.closest('label').hidden=linked;
+            fields.libraryMode.closest('fieldset').hidden=linked;
+            showMIDI();updateBasePreview();
+        }
+        if(type==='compose'){
+            fields.compositionMode.addEventListener('change',updateComposition);
+            dialog.querySelector('[data-manage-base]').onclick=()=>dialog.querySelector('[data-manage-library]').click();
+            fields.development.addEventListener('change',()=>{fields.phraseVariation.disabled=fields.development.value!=='evolve';});
+            for(const name of ['basePhrase','phrasePreset','phraseVariation','seed','tonic','mood'])fields[name].addEventListener('input',updateBasePreview);
+        }
         showMIDI();
         rememberDialogControls(dialog,`track-generator:${type}`,[
-            '[name=style]','[name=mood]','[name=palette]','[name=groove]','[name=tonic]','[name=bars]','[name=bpm]',
+            '[name=compositionMode]','[name=basePhrase]','[name=phrasePreset]','[name=phraseVariation]','[name=style]','[name=mood]','[name=palette]','[name=groove]','[name=tonic]','[name=bars]','[name=bpm]',
             '[name=sourceUse]','[name=development]','[name=libraryMode]','[name=libraryCollection]',
             '[name=libraryRoles]','[name=libraryVariation]','[name=seed]','details']);
         if(type==='compose')fields.libraryVariation.dispatchEvent(new Event('input',{bubbles:true}));
+        if(type==='compose'){updateComposition();fields.development.dispatchEvent(new Event('change'));}
+        showMIDI();
         let result = null;
         dialog.querySelector('[data-cancel]').addEventListener('click', () => dialog.close());
         const submit = form.querySelector('[type="submit"]');
@@ -83,7 +132,7 @@ export async function openTrackGenerator(type) {
                     try { source = importMidi(bytes, file.name); }
                     catch { throw new Error('Could not read this MIDI file. Choose a valid .mid or .midi file.'); }
                 }
-                result = generateTrack({ type, source, sourceUse, style, mood, palette, groove, tonic, bars, bpm, seed, evolution: development === 'evolve',library,libraryMode:fields.libraryMode?.value??'rules',libraryCollections:fields.libraryCollection?.value?[fields.libraryCollection.value]:[],libraryRoles:[...form.querySelectorAll('[name=libraryRoles]:checked')].map(e=>e.value),libraryVariation:Number(fields.libraryVariation?.value??50)/100 });
+                result = generateTrack({ compositionMode:fields.compositionMode?.value??'classic',basePhrase:basePhrases.get(fields.basePhrase?.value)??null,phrasePreset:fields.phrasePreset?.value,phraseVariation:Number(fields.phraseVariation?.value??35),type, source, sourceUse, style, mood, palette, groove, tonic, bars, bpm, seed, evolution: development === 'evolve',library,libraryMode:fields.libraryMode?.value??'rules',libraryCollections:fields.libraryCollection?.value?[fields.libraryCollection.value]:[],libraryRoles:[...form.querySelectorAll('[name=libraryRoles]:checked')].map(e=>e.value),libraryVariation:Number(fields.libraryVariation?.value??50)/100 });
                 dialog.close();
             } catch (err) {
                 error.textContent = err.message;

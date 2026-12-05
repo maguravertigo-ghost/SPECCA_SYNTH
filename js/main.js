@@ -376,7 +376,7 @@ async function generateProject(type) {
         if (currentSequence !== previous || !await saveProjectToLocal()) return;
     }
     if (currentSequence !== previous) return;
-    const sequence = await openTrackGenerator(type);
+    const sequence = await openTrackGenerator(type,{project:previous});
     if (!sequence || currentSequence !== previous) return;
     adaptToSoundfont(sequence, getSynth()?.soundBankManager.presetList);
     useSequence(sequence, null, { keepHistory: true });

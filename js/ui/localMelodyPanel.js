@@ -1,3 +1,4 @@
+import {harmonizeMelody} from '../editor/melodyHarmony.js';
 import {developMelody} from '../editor/developMelody.js';
 import {LOCAL_PRESETS,LOCAL_SCALES,generateLocalMelody} from '../editor/localMelody.js';
 import {createLocalSeedHistory} from './localSeedHistory.js';
@@ -10,6 +11,8 @@ export function mountLocalMelodyPanel({dialog,context,preview,isActive}){
  <p class="muted" data-local-development></p>
  <label class="arr-field"><span>Preset</span><select name="localPreset"></select></label>
  <label class="arr-field"><span>Algorithm</span><select name="localAlgorithm"><option value="motif">Motif / Hook</option><option value="answer">Question / Answer</option><option value="walk">Random Walk</option><option value="riff">Rhythmic Riff</option><option value="arpeggio">Arpeggio</option><option value="free">Generative / Free</option></select></label>
+ <label class="arr-field"><span>Harmony source</span><select name="localHarmony"><option value="">Internal / selected scale</option></select></label>
+ <p class="muted" data-local-harmony-info></p>
  <label class="arr-field"><span>Key</span><select name="localTonic"></select></label>
  <label class="arr-field"><span>Scale</span><select name="localMode"></select></label>
  <label class="arr-field"><span>Density %</span><input name="localDensity" type="number" min="1" max="100" value="55"></label>
@@ -59,6 +62,7 @@ export function mountLocalMelodyPanel({dialog,context,preview,isActive}){
   slider.addEventListener('input',()=>{input.value=slider.value;input.dispatchEvent(new Event('input',{bubbles:true}));});
  }
  f.localPreset.replaceChildren(...Object.entries(LOCAL_PRESETS).map(([key,p])=>new Option(p.name,key)));
+ for(const source of context.sources??[])f.localHarmony.add(new Option(`${source.name} · ${source.notes.length} notes`,source.id));
  f.localMode.replaceChildren(...Object.keys(LOCAL_SCALES).map(key=>new Option(key.replace(/([A-Z])/g,' $1'),key)));
  f.localTonic.replaceChildren(...['C','C♯','D','E♭','E','F','F♯','G','A♭','A','B♭','B'].map((key,i)=>new Option(key,i)));
  const status=$('[data-local-status]'),player=createNotePreview({prepare:()=>preview?.prepare?.(),startVoice:(...args)=>preview.startVoice(...args),silence:()=>preview?.silence?.(),onState:(state,error)=>{if(state==='error')status.textContent=`Preview failed: ${error.message}`;}});
@@ -67,8 +71,11 @@ export function mountLocalMelodyPanel({dialog,context,preview,isActive}){
   refreshSeedControls();
   const task=f.localTask.value,developing=task!=='new';
   $('[data-local-development]').textContent=developing?`Source: all ${context.sourceNotes?.length??0} notes in the open pattern (snapshot). Pitch modes keep timing and velocity; rhythm mode keeps pitches, velocities and chord groups. Pitch range applies to changed notes; unchanged notes can remain outside it. Variation controls the share of changed notes/groups; 0% keeps the original. Answer mirrors pitch contour around the first note. Continue repeats/develops the source after its last note, only if there is room. The preview is the complete result.`:'';
+  const harmony=(context.sources??[]).find(s=>s.id===f.localHarmony.value);
+  if(harmony)f.localHarmony.title=`Arrangement origin: tick ${context.origin??0}. MIDI notes active at each generated note start.`;
+  $('[data-local-harmony-info]').textContent=harmony?`${harmony.name}: ${harmony.notes.length} reference notes in this pattern's arrangement time range. Generated pitches follow the active pitch classes at each note start; in gaps they remain unchanged. This is note-based guidance, not chord recognition. Keep pitches / Continue disable external harmony to preserve the source.`:'No external harmony: new phrases use internal I–IV–V–I; development uses the selected scale.';
   const algorithm=f.localAlgorithm.value;
-  const applicable={localTask:true,localPreset:!developing,localAlgorithm:!developing,localDensity:!developing,localGate:!developing,localSwing:!developing,localHumanize:!developing,localEnding:!developing,localResolution:!developing||task==='rhythm',localTonic:task!=='rhythm',localMode:task!=='rhythm',localMin:task!=='rhythm',localMax:task!=='rhythm',localVariation:developing||['motif','answer','riff'].includes(algorithm)&&context.lengthTicks>context.ticksPerBar,localLeap:!developing&&algorithm!=='arpeggio',localArp:!developing&&algorithm==='arpeggio'};
+  const applicable={localTask:true,localHarmony:!['rhythm','continue'].includes(task),localPreset:!developing,localAlgorithm:!developing,localDensity:!developing,localGate:!developing,localSwing:!developing,localHumanize:!developing,localEnding:!developing,localResolution:!developing||task==='rhythm',localTonic:task!=='rhythm',localMode:task!=='rhythm',localMin:task!=='rhythm',localMax:task!=='rhythm',localVariation:developing||['motif','answer','riff'].includes(algorithm)&&context.lengthTicks>context.ticksPerBar,localLeap:!developing&&algorithm!=='arpeggio',localArp:!developing&&algorithm==='arpeggio'};
   for(const [name,enabled] of Object.entries(applicable)){
    const input=f[name];input.disabled=!enabled;
    input.closest('label').classList.toggle('local-inactive',!enabled);
@@ -79,11 +86,12 @@ export function mountLocalMelodyPanel({dialog,context,preview,isActive}){
   const request=JSON.stringify([...box.querySelectorAll('[name]')].map(e=>[e.name,e.value,e.validity.valid]).concat([['localTake',f.localTake.value,true]]));
   if(request===lastRequest)return;lastRequest=request;
   notes=valid?(developing?developMelody:generateLocalMelody)({...context,task,algorithm:f.localAlgorithm.value,tonic:Number(f.localTonic.value),mode:f.localMode.value,seed:f.localSeed.value,take:Number(f.localTake.value),density:Number(f.localDensity.value),variation:Number(f.localVariation.value),minKey:Number(f.localMin.value),maxKey:Number(f.localMax.value),maxLeap:Number(f.localLeap.value),resolution:Number(f.localResolution.value),gate:Number(f.localGate.value),swing:Number(f.localSwing.value),humanize:Number(f.localHumanize.value),arpOrder:f.localArp.value,ending:f.localEnding.value}):[];
+  if(harmony&&!['rhythm','continue'].includes(task))notes=harmony.notes.length?harmonizeMelody(notes,harmony.notes,{minKey:Number(f.localMin.value),maxKey:Number(f.localMax.value)}):[];
   const result=JSON.stringify(notes),unchanged=lastResult===result;lastResult=result;
   const viewMin=Math.min(Number(f.localMin.value),...notes.map(n=>n.key)),viewMax=Math.max(Number(f.localMax.value),...notes.map(n=>n.key));
   const svg=$('[data-local-preview]');svg.dataset.revision=String(++revision);svg.replaceChildren();for(const n of notes){const rect=document.createElementNS('http://www.w3.org/2000/svg','rect');for(const [k,v] of Object.entries({x:n.tick/context.lengthTicks*600,y:130-(n.key-viewMin)/(viewMax-viewMin+1)*120,width:Math.max(1,n.dur/context.lengthTicks*600),height:4,fill:'#79caba','fill-opacity':(.25+n.vel/127*.75).toFixed(3)}))rect.setAttribute(k,v);const title=document.createElementNS('http://www.w3.org/2000/svg','title');title.textContent=`MIDI ${n.key} · tick ${n.tick} · duration ${n.dur} · velocity ${n.vel}`;rect.append(title);svg.append(rect);}
   dialog.querySelector('[value=generate]').disabled=!notes.length;$('[data-local-play]').disabled=!notes.length||!preview;
-  status.textContent=notes.length?`${notes.length} notes · ${Number((context.lengthTicks/context.ticksPerBar).toFixed(2))} bars · seed ${f.localSeed.value} · Take ${Number(f.localTake.value)+1} · preview updated${unchanged?' (same notes for these constraints)':''}`:developing?'No result: check source notes / pitch range. Continue needs free space after the last note. Maximum 1024 bars.':'Check parameters / pitch range. No compatible notes, or pattern exceeds 1024 bars.';
+  status.textContent=notes.length?`${notes.length} notes · ${Number((context.lengthTicks/context.ticksPerBar).toFixed(2))} bars · seed ${f.localSeed.value} · Take ${Number(f.localTake.value)+1} · preview updated${unchanged?' (same notes for these constraints)':''}`:harmony&&!harmony.notes.length?'No reference notes in this arrangement time range. Choose another harmony source or Internal.':developing?'No result: check source notes / pitch range. Continue needs free space after the last note. Maximum 1024 bars.':'Check parameters / pitch range. No compatible notes / harmony pitches in range, or pattern exceeds 1024 bars.';
  }
  f.localPreset.addEventListener('change',()=>{const p=LOCAL_PRESETS[f.localPreset.value];for(const [name,value] of Object.entries({localAlgorithm:p.algorithm,localMode:p.mode,localDensity:p.density,localVariation:p.variation,localMin:p.minKey,localMax:p.maxKey}))f[name].value=value;update();});
  box.addEventListener('input',e=>{if(e.target!==f.localPreset&&e.target!==recentSelect)update();});box.addEventListener('change',e=>{if(e.target!==f.localPreset&&e.target!==recentSelect)update();});

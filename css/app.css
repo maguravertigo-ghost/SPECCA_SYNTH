@@ -1575,3 +1575,18 @@ body .log-box { -webkit-user-select:none; user-select:none; }
  .pattern-generator .arr-dialog-title { padding:10px 14px; }
  .pattern-generator .arr-dialog-footer { padding:10px 14px; }
 }
+.track-generator [data-base-phrase]:not([hidden]) { display:flex; flex-direction:column; gap:10px; margin:0; min-width:0; }
+.track-generator [data-base-preview] { display:block; width:100%; height:140px; background:#10141a; border:1px solid var(--border); }
+.track-generator [data-base-phrase] .arr-field { display:grid; grid-template-columns:110px minmax(0,1fr); }
+.track-generator [data-base-phrase] select { width:100%; min-width:0; }
+@media(max-width:480px) { .track-generator [data-base-phrase] .arr-field { grid-template-columns:minmax(0,1fr); } }
+/* Track generation keeps actions visible, with legible fields in the scroll pane. */
+.track-generator { box-sizing:border-box; width:min(760px,calc(100vw - 24px)); max-height:calc(100dvh - 24px); overflow:hidden; }
+.track-generator > form { display:flex; flex-direction:column; max-height:calc(100dvh - 26px); min-height:0; }
+.track-generator .arr-dialog-title,.track-generator .arr-dialog-footer { flex-shrink:0; }
+.track-generator .arr-dialog-body { min-height:0; overflow-y:auto; overflow-x:hidden; }
+.track-generator .arr-field { display:grid; grid-template-columns:120px minmax(0,1fr); min-width:0; }
+.track-generator .arr-field > span:first-child { width:auto; }
+.track-generator .arr-field > input,.track-generator .arr-field > select { box-sizing:border-box; width:100%; min-width:0; min-height:34px; color-scheme:dark; }
+.track-generator input[type=number] { padding:5px 8px; color:var(--text); background:var(--panel-2); border:1px solid var(--border); border-radius:4px; }
+@media(max-width:480px) { .track-generator .arr-field { grid-template-columns:minmax(0,1fr); } }

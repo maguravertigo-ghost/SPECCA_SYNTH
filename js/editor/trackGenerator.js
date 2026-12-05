@@ -1,3 +1,4 @@
+import {generatePhraseTrack} from './phraseTrack.js';
 import {libraryPhraseBar,PHRASE_ROLES} from './phraseLibrary.js';
 import { Sequence } from './sequence.js';
 import { TONICS, DRUM_GROOVES, MUSIC_PRESETS, presetBassNotes, generatePatternNotes, phraseNotes, scaleTone, voiceChord } from './noteGenerator.js';
@@ -29,7 +30,8 @@ const randomFrom = seed => () => {
 
 // Work with imported, editable data only. Nothing is uploaded and the source is never mutated.
 export function generateTrack({ type = 'compose', source = null, sourceUse = 'none', style = 'pop', mood = 'bright',
-    palette = 'style', groove = 'style', evolution = false, tonic = 0, bars = 16, bpm, seed = 1, library = null, libraryMode = 'rules', libraryCollections = [], libraryRoles = PHRASE_ROLES, libraryVariation = .5 } = {}) {
+    palette = 'style', groove = 'style', evolution = false, tonic = 0, bars = 16, bpm, seed = 1, library = null, libraryMode = 'rules', libraryCollections = [], libraryRoles = PHRASE_ROLES, libraryVariation = .5, compositionMode='classic', basePhrase=null, phrasePreset='hook', phraseVariation=35 } = {}) {
+    if(type==='compose'&&compositionMode==='phrase')return generatePhraseTrack({preset:TRACK_STYLES[style]??TRACK_STYLES.pop,style,tonic,mode:(TRACK_STYLES[style]?.modes?.[+(mood==='dramatic')]??(mood==='dramatic'?'minor':'major')),bars,bpm,seed,basePhrase,phrasePreset,variation:phraseVariation,evolution,groove,palette});
     const eligibleLibrary=type==='compose'&&libraryMode!=='rules'?(library?.phrases??[]).filter(p=>p.beatsPerBar===4&&libraryRoles.includes(p.role)&&(!libraryCollections.length||libraryCollections.includes(library.sources.find(s=>s.id===p.sourceId)?.collection))):[];
     if(type==='compose'&&libraryMode!=='rules'&&!eligibleLibrary.length)throw new Error('No compatible library phrases: select a collection/role with 4 beats per bar, or use built-in rules.');
     libraryVariation=Math.max(0,Math.min(1,Number(libraryVariation)||0));
