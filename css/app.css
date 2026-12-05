@@ -1550,3 +1550,28 @@ body .log-box { -webkit-user-select:none; user-select:none; }
 .pattern-generator [data-local-melody] .local-seed-actions { display:flex; flex-wrap:wrap; gap:8px; }
 .pattern-generator [data-local-pin][aria-pressed=true] { border-color:var(--accent); color:var(--accent); }
 .pattern-generator [data-local-melody] input[readonly] { border-color:var(--accent); }
+/* Generation workspace: a fixed preview alongside independently scrolling settings. */
+.pattern-generator { box-sizing:border-box; width:calc(100vw - 32px); max-width:1600px; height:calc(100dvh - 32px); max-height:calc(100dvh - 32px); padding:0; overflow:hidden; }
+.pattern-generator > form { height:100%; max-height:none; overflow:hidden; }
+.pattern-generator .generator-workspace { display:grid; grid-template-columns:minmax(0,1fr) minmax(360px,1fr); flex:1; min-height:0; overflow:hidden; }
+.pattern-generator .generator-settings { overflow-y:auto; min-width:0; padding:20px; overscroll-behavior:contain; border-left:1px solid var(--border); }
+.pattern-generator .generator-preview-pane { display:flex; flex-direction:column; min-width:0; min-height:0; padding:20px; gap:12px; overflow-y:auto; background:var(--panel-2); }
+.pattern-generator .generator-preview-pane h3 { margin:0; font-size:16px; }
+.pattern-generator [data-generator-preview]:not([hidden]) { display:flex; flex-direction:column; gap:14px; min-height:0; flex:1; }
+.pattern-generator [data-generator-preview] > svg { box-sizing:border-box; width:100%; height:auto!important; min-height:160px; max-height:55dvh; flex:1; background:#10141a; border:1px solid var(--border); border-radius:5px; }
+.pattern-generator .generator-preview-pane output { font-size:12px; overflow-wrap:anywhere; }
+.pattern-generator .generator-preview-pane .arr-field { grid-template-columns:70px minmax(0,1fr); margin:0; }
+.pattern-generator .arr-dialog-footer { margin:0; padding:12px 20px; border-top:1px solid var(--border); }
+.pattern-generator .arr-dialog-title { margin:0; padding:14px 20px; }
+@media(max-width:760px) {
+ .pattern-generator { width:100vw; height:100dvh; max-width:none; max-height:100dvh; border-radius:0; }
+ .pattern-generator .generator-workspace { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(190px,38%) minmax(0,1fr); }
+ .pattern-generator .generator-preview-pane { padding:10px 14px; gap:6px; overflow-y:auto; }
+ .pattern-generator .generator-preview-pane > p { display:none; }
+ .pattern-generator [data-generator-preview]:not([hidden]) { gap:6px; }
+ .pattern-generator [data-generator-preview] > svg { min-height:55px; max-height:100px; }
+ .pattern-generator .generator-preview-pane h3 { font-size:13px; }
+ .pattern-generator .generator-settings { padding:12px 14px; border-left:0; border-top:1px solid var(--border); }
+ .pattern-generator .arr-dialog-title { padding:10px 14px; }
+ .pattern-generator .arr-dialog-footer { padding:10px 14px; }
+}

@@ -31,7 +31,7 @@ export function mountLocalMelodyPanel({dialog,context,preview,isActive}){
  <svg data-local-preview viewBox="0 0 600 140" role="img" aria-label="Local melody preview"></svg>
  <div class="pattern-preview-controls"><button type="button" class="btn" data-local-play>▶ Preview</button><button type="button" class="btn" data-local-stop>■ Stop</button></div><output data-local-status role="status"></output>`;
  dialog.querySelector('[data-spectrum]').before(box);
- const f=dialog.querySelector('form').elements,$=s=>box.querySelector(s);let notes=[],revision=0,lastResult=null,lastRequest=null;
+ const f=dialog.querySelector('form').elements,$=s=>dialog.querySelector(s);let notes=[],revision=0,lastResult=null,lastRequest=null;
  let storage;try{storage=window.localStorage;}catch{}
  const seedHistory=createLocalSeedHistory(storage),pinButton=$('[data-local-pin]'),recentSelect=$('[data-local-recent]');
  function refreshSeedControls(){
@@ -71,11 +71,11 @@ export function mountLocalMelodyPanel({dialog,context,preview,isActive}){
   }
   for(const input of numeric){const slider=box.querySelector(`[data-local-slider="${input.name}"]`);slider.disabled=input.disabled;if(input.value!==''&&input.validity.valid)slider.value=input.value;}
   const valid=[...box.querySelectorAll('input:not([type=range])')].every(e=>e.value.trim()!==''&&e.validity.valid)&&Number(f.localMin.value)<=Number(f.localMax.value);
-  const request=JSON.stringify([...box.querySelectorAll('[name]')].map(e=>[e.name,e.value,e.validity.valid]));
+  const request=JSON.stringify([...box.querySelectorAll('[name]')].map(e=>[e.name,e.value,e.validity.valid]).concat([['localTake',f.localTake.value,true]]));
   if(request===lastRequest)return;lastRequest=request;
   notes=valid?generateLocalMelody({...context,algorithm:f.localAlgorithm.value,tonic:Number(f.localTonic.value),mode:f.localMode.value,seed:f.localSeed.value,take:Number(f.localTake.value),density:Number(f.localDensity.value),variation:Number(f.localVariation.value),minKey:Number(f.localMin.value),maxKey:Number(f.localMax.value),maxLeap:Number(f.localLeap.value),resolution:Number(f.localResolution.value),gate:Number(f.localGate.value),swing:Number(f.localSwing.value),humanize:Number(f.localHumanize.value),arpOrder:f.localArp.value,ending:f.localEnding.value}):[];
   const result=JSON.stringify(notes),unchanged=lastResult===result;lastResult=result;
-  const svg=$('svg');svg.dataset.revision=String(++revision);svg.replaceChildren();for(const n of notes){const rect=document.createElementNS('http://www.w3.org/2000/svg','rect');for(const [k,v] of Object.entries({x:n.tick/context.lengthTicks*600,y:130-(n.key-Number(f.localMin.value))/(Number(f.localMax.value)-Number(f.localMin.value)+1)*120,width:Math.max(1,n.dur/context.lengthTicks*600),height:4,fill:'#79caba','fill-opacity':(.25+n.vel/127*.75).toFixed(3)}))rect.setAttribute(k,v);const title=document.createElementNS('http://www.w3.org/2000/svg','title');title.textContent=`MIDI ${n.key} · tick ${n.tick} · duration ${n.dur} · velocity ${n.vel}`;rect.append(title);svg.append(rect);}
+  const svg=$('[data-local-preview]');svg.dataset.revision=String(++revision);svg.replaceChildren();for(const n of notes){const rect=document.createElementNS('http://www.w3.org/2000/svg','rect');for(const [k,v] of Object.entries({x:n.tick/context.lengthTicks*600,y:130-(n.key-Number(f.localMin.value))/(Number(f.localMax.value)-Number(f.localMin.value)+1)*120,width:Math.max(1,n.dur/context.lengthTicks*600),height:4,fill:'#79caba','fill-opacity':(.25+n.vel/127*.75).toFixed(3)}))rect.setAttribute(k,v);const title=document.createElementNS('http://www.w3.org/2000/svg','title');title.textContent=`MIDI ${n.key} · tick ${n.tick} · duration ${n.dur} · velocity ${n.vel}`;rect.append(title);svg.append(rect);}
   dialog.querySelector('[value=generate]').disabled=!notes.length;$('[data-local-play]').disabled=!notes.length||!preview;
   status.textContent=notes.length?`${notes.length} notes · ${Number((context.lengthTicks/context.ticksPerBar).toFixed(2))} bars · seed ${f.localSeed.value} · Take ${Number(f.localTake.value)+1} · preview updated${unchanged?' (same notes for these constraints)':''}`:'Check parameters / pitch range. No compatible notes, or pattern exceeds 1024 bars.';
  }
@@ -85,6 +85,7 @@ export function mountLocalMelodyPanel({dialog,context,preview,isActive}){
  recentSelect.onchange=()=>{if(seedHistory.pinned!==null||!recentSelect.value)return;f.localSeed.value=recentSelect.value;rememberSeed();update();};
  f.localSeed.addEventListener('change',rememberSeed);
  $('[data-local-seed]').onclick=()=>{if(seedHistory.pinned!==null)return;rememberSeed();const bytes=new Uint32Array(1);crypto.getRandomValues(bytes);f.localSeed.value=String(bytes[0]);rememberSeed();f.localSeed.dispatchEvent(new Event('input',{bubbles:true}));};
+ f.localTake.addEventListener('change',update);
  $('[data-local-play]').onclick=()=>{if(notes.length){rememberSeed();player.play(notes,{lengthTicks:context.lengthTicks,timeDivision:preview.timeDivision,bpm:preview.bpm});}};$('[data-local-stop]').onclick=()=>player.stop();
  dialog.addEventListener('close',()=>{if(isActive())rememberSeed();player.stop();});dialog.addEventListener('cancel',()=>player.stop());
  return {update,getNotes:()=>structuredClone(notes),selectors:[...box.querySelectorAll('[name]')].map(e=>`[name=${e.name}]`)};

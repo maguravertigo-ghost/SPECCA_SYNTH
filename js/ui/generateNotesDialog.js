@@ -64,6 +64,35 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
         const form = dialog.querySelector('form');
         const fields = form.elements;
         const localPanel=!isDrum&&localContext?mountLocalMelodyPanel({dialog,context:localContext,preview,isActive:()=>fields.source.value==='local'}):null;
+        // Preview is independent of the settings scroll; keep original controls/listeners.
+        const settings=dialog.querySelector('.arr-dialog-body');
+        settings.classList.add('generator-settings');
+        settings.setAttribute('aria-label','Generation settings');
+        settings.tabIndex=0;
+        const workspace=document.createElement('div');workspace.className='generator-workspace';
+        const previewPane=document.createElement('aside');previewPane.className='generator-preview-pane';previewPane.setAttribute('aria-label','Melody preview');
+        previewPane.innerHTML='<h3>Preview</h3><p class="muted">Adjust settings on the right. Notes are applied only when you press Generate.</p>';
+        settings.before(workspace);workspace.append(previewPane,settings);
+        const previewSections=[];
+        function dockPreview(source,selectors){
+            const section=document.createElement('section');section.dataset.generatorPreview=source;section.hidden=true;
+            for(const selector of selectors){const node=dialog.querySelector(selector);if(node)section.append(node);}
+            previewPane.append(section);previewSections.push(section);
+        }
+        dockPreview('local',['[data-local-preview]','[name=localTake]','[data-local-play]','[data-local-status]']);
+        // Move labels and button rows together, retaining accessible names and spacing.
+        const localDock=previewPane.querySelector('[data-generator-preview=local]');
+        const take=localDock.querySelector('[name=localTake]');
+        if(take){const label=document.createElement('label');label.className='arr-field';label.innerHTML='<span>Take</span>';label.append(take);localDock.querySelector('[data-local-preview]').after(label);}
+        const play=localDock.querySelector('[data-local-play]');
+        if(play){const row=document.createElement('div');row.className='pattern-preview-controls';row.append(play,dialog.querySelector('[data-local-stop]'));localDock.querySelector('[data-local-status]').before(row);}
+        const emptyTakeLabel=settings.querySelector('[data-local-melody] label:has(> span:only-child)');
+        if(emptyTakeLabel)emptyTakeLabel.remove();
+        const emptyLocalButtons=settings.querySelector('[data-local-melody] .pattern-preview-controls');
+        if(emptyLocalButtons&&!emptyLocalButtons.children.length)emptyLocalButtons.remove();
+        dockPreview('library',['[data-note-preview]','.generator-library .pattern-preview-controls','[data-preview-status]','[data-phrase-info]']);
+        dockPreview('spectrum',['[data-spectrum-preview]','[data-spectrum-status]']);
+        const rulesPreview=document.createElement('section');rulesPreview.dataset.generatorPreview='rules';rulesPreview.innerHTML='<h3>Built-in rules</h3><p class="muted">Choose a rhythm, key and section in the settings panel. This source does not provide a live melody preview. Generate applies the notes; Undo restores the previous notes.</p>';previewPane.append(rulesPreview);previewSections.push(rulesPreview);
         if (!isDrum) {
             fields.tonic.replaceChildren(...TONICS.map((name, i) => new Option(name, i)));
             fields.tonic.value = defaults.tonic ?? '0';
@@ -140,6 +169,7 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
         fields.role.replaceChildren(new Option('All compatible roles',''),...(isDrum?['drums']:['lead','bass','chords']).map(r=>new Option(r,r)));
         fields.collection.onchange=refreshPhrases;fields.role.onchange=refreshPhrases;fields.phrase.onchange=refreshPhrases;
         fields.source.onchange=()=>{
+            for(const section of previewSections)section.hidden=section.dataset.generatorPreview!==fields.source.value;
             const useLibrary=fields.source.value==='library',useSpectrum=fields.source.value==='spectrum',useLocal=fields.source.value==='local';libraryBox.hidden=!useLibrary;dialog.querySelector('[data-spectrum]').hidden=!useSpectrum;
             for(const input of dialog.querySelectorAll('[data-spectrum] input'))input.disabled=!useSpectrum;
             for(const name of ['tonic','mode','style','preset','section'])if(fields[name])fields[name].closest('label').hidden=useLibrary||useSpectrum||useLocal;
