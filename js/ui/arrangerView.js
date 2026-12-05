@@ -210,7 +210,11 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
         if(action==='all'){selectedClips=new Set([...song.arrangement,...song.audioClips].map(c=>c.id));syncClipSelection();return true;}
         if(action==='copy'||action==='cut'){const copy=copyArrangement(song,selectedClips);if(!copy)return true;clipClipboard=copy;setStatus(`Copied ${selectedClips.size} clips`);}
         if(action==='delete'||action==='cut'){song.arrangement=song.arrangement.filter(c=>!selectedClips.has(c.id));song.audioClips=song.audioClips.filter(c=>!selectedClips.has(c.id));selectedClips.clear();state.selectedPlacement=null;edit();}
-        if(action==='paste'&&clipClipboard){selectedClips=new Set(pasteArrangement(song,clipClipboard,Math.max(0,Math.round(state.cursorTick/tpb())*tpb())));edit();setStatus(`Pasted ${selectedClips.size} clips at playhead`);}
+        if(action==='paste'&&clipClipboard){
+            const tick=Math.max(0,Math.round(state.cursorTick/tpb())*tpb());
+            try{const ids=pasteArrangement(song,clipClipboard,tick);if(ids.length){selectedClips=new Set(ids);edit();setStatus(`Pasted ${ids.length} clips at bar ${Math.round(tick/tpb())+1}`);}else setStatus('No clips to paste.');}
+            catch(error){setStatus(error.message);}
+        }
         syncClipSelection();return true;
     };
     const edit = (audible = true) => { onEdit?.(); if (audible) updatePlayback(); markDirty(); };
