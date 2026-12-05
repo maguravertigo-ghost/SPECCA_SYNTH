@@ -1,4 +1,5 @@
 import {LOCAL_PRESETS,LOCAL_SCALES,generateLocalMelody} from '../editor/localMelody.js';
+import {createLocalSeedHistory} from './localSeedHistory.js';
 import {createNotePreview} from './notePreview.js';
 export function mountLocalMelodyPanel({dialog,context,preview,isActive}){
  const box=document.createElement('fieldset');box.dataset.localMelody='';box.hidden=true;
@@ -11,7 +12,9 @@ export function mountLocalMelodyPanel({dialog,context,preview,isActive}){
  <label class="arr-field"><span>Density %</span><input name="localDensity" type="number" min="1" max="100" value="55"></label>
  <label class="arr-field"><span>Variation %</span><input name="localVariation" type="number" min="0" max="100" value="30"></label>
  <label class="arr-field"><span>Seed</span><input name="localSeed" type="text" maxlength="80" value="1"></label>
- <button type="button" class="btn" data-local-seed>New seed</button>
+ <div class="local-seed-actions"><button type="button" class="btn" data-local-seed>New seed</button><button type="button" class="btn" data-local-pin aria-pressed="false">Pin seed</button></div>
+ <label class="arr-field"><span>Recent seeds · last 10</span><select data-local-recent aria-label="Recent seeds"></select></label>
+ <p class="muted">Seed accepts pasted text (up to 80 characters). Pin locks only the seed, not other settings. To reproduce a phrase, keep the same settings, pattern length and Take too. Recent seeds and Pin are saved in this browser.</p>
  <details><summary>Advanced settings</summary>
  <label class="arr-field"><span>Lowest MIDI key</span><input name="localMin" type="number" min="0" max="127" value="60"></label>
  <label class="arr-field"><span>Highest MIDI key</span><input name="localMax" type="number" min="0" max="127" value="84"></label>
@@ -29,6 +32,19 @@ export function mountLocalMelodyPanel({dialog,context,preview,isActive}){
  <div class="pattern-preview-controls"><button type="button" class="btn" data-local-play>▶ Preview</button><button type="button" class="btn" data-local-stop>■ Stop</button></div><output data-local-status role="status"></output>`;
  dialog.querySelector('[data-spectrum]').before(box);
  const f=dialog.querySelector('form').elements,$=s=>box.querySelector(s);let notes=[],revision=0,lastResult=null,lastRequest=null;
+ let storage;try{storage=window.localStorage;}catch{}
+ const seedHistory=createLocalSeedHistory(storage),pinButton=$('[data-local-pin]'),recentSelect=$('[data-local-recent]');
+ function refreshSeedControls(){
+  const pinned=seedHistory.pinned!==null;
+  if(pinned)f.localSeed.value=seedHistory.pinned;
+  f.localSeed.readOnly=pinned;
+  pinButton.setAttribute('aria-pressed',String(pinned));pinButton.textContent=pinned?'Unpin seed':'Pin seed';
+  pinButton.title=pinned?'Seed is locked. Unpin to edit, paste or choose another seed.':'Lock this seed while adjusting other parameters.';
+  $('[data-local-seed]').disabled=pinned;recentSelect.disabled=pinned;
+  recentSelect.replaceChildren(new Option('Choose a recent seed…',''),...seedHistory.recent.map(seed=>new Option(seed,seed)));
+ }
+ function rememberSeed(){seedHistory.remember(f.localSeed.value);refreshSeedControls();}
+ refreshSeedControls();
  // Wrap numeric fields so a grid/flex width:0 rule cannot collapse the input.
  const numeric=[...box.querySelectorAll('input[type=number]')];
  for(const input of numeric){
@@ -45,6 +61,7 @@ export function mountLocalMelodyPanel({dialog,context,preview,isActive}){
  const status=$('[data-local-status]'),player=createNotePreview({prepare:()=>preview?.prepare?.(),startVoice:(...args)=>preview.startVoice(...args),silence:()=>preview?.silence?.(),onState:(state,error)=>{if(state==='error')status.textContent=`Preview failed: ${error.message}`;}});
  function update(){
   player.stop();box.hidden=!isActive();for(const field of box.querySelectorAll('input,select'))field.disabled=!isActive();if(!isActive()){lastRequest=null;return;}
+  refreshSeedControls();
   const algorithm=f.localAlgorithm.value;
   const applicable={localVariation:['motif','answer','riff'].includes(algorithm)&&context.lengthTicks>context.ticksPerBar,localLeap:algorithm!=='arpeggio',localArp:algorithm==='arpeggio'};
   for(const [name,enabled] of Object.entries(applicable)){
@@ -63,9 +80,12 @@ export function mountLocalMelodyPanel({dialog,context,preview,isActive}){
   status.textContent=notes.length?`${notes.length} notes · ${Number((context.lengthTicks/context.ticksPerBar).toFixed(2))} bars · seed ${f.localSeed.value} · Take ${Number(f.localTake.value)+1} · preview updated${unchanged?' (same notes for these constraints)':''}`:'Check parameters / pitch range. No compatible notes, or pattern exceeds 1024 bars.';
  }
  f.localPreset.addEventListener('change',()=>{const p=LOCAL_PRESETS[f.localPreset.value];for(const [name,value] of Object.entries({localAlgorithm:p.algorithm,localMode:p.mode,localDensity:p.density,localVariation:p.variation,localMin:p.minKey,localMax:p.maxKey}))f[name].value=value;update();});
- box.addEventListener('input',e=>{if(e.target!==f.localPreset)update();});box.addEventListener('change',e=>{if(e.target!==f.localPreset)update();});
- $('[data-local-seed]').onclick=()=>{const bytes=new Uint32Array(1);crypto.getRandomValues(bytes);f.localSeed.value=String(bytes[0]);f.localSeed.dispatchEvent(new Event('input',{bubbles:true}));};
- $('[data-local-play]').onclick=()=>{if(notes.length)player.play(notes,{lengthTicks:context.lengthTicks,timeDivision:preview.timeDivision,bpm:preview.bpm});};$('[data-local-stop]').onclick=()=>player.stop();
- dialog.addEventListener('close',()=>player.stop());dialog.addEventListener('cancel',()=>player.stop());
+ box.addEventListener('input',e=>{if(e.target!==f.localPreset&&e.target!==recentSelect)update();});box.addEventListener('change',e=>{if(e.target!==f.localPreset&&e.target!==recentSelect)update();});
+ pinButton.onclick=()=>{if(seedHistory.pinned!==null)seedHistory.pin(null);else if(f.localSeed.value.trim()){seedHistory.remember(f.localSeed.value);seedHistory.pin(f.localSeed.value);}refreshSeedControls();update();};
+ recentSelect.onchange=()=>{if(seedHistory.pinned!==null||!recentSelect.value)return;f.localSeed.value=recentSelect.value;rememberSeed();update();};
+ f.localSeed.addEventListener('change',rememberSeed);
+ $('[data-local-seed]').onclick=()=>{if(seedHistory.pinned!==null)return;rememberSeed();const bytes=new Uint32Array(1);crypto.getRandomValues(bytes);f.localSeed.value=String(bytes[0]);rememberSeed();f.localSeed.dispatchEvent(new Event('input',{bubbles:true}));};
+ $('[data-local-play]').onclick=()=>{if(notes.length){rememberSeed();player.play(notes,{lengthTicks:context.lengthTicks,timeDivision:preview.timeDivision,bpm:preview.bpm});}};$('[data-local-stop]').onclick=()=>player.stop();
+ dialog.addEventListener('close',()=>{if(isActive())rememberSeed();player.stop();});dialog.addEventListener('cancel',()=>player.stop());
  return {update,getNotes:()=>structuredClone(notes),selectors:[...box.querySelectorAll('[name]')].map(e=>`[name=${e.name}]`)};
 }

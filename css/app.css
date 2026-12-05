@@ -1547,3 +1547,6 @@ body .log-box { -webkit-user-select:none; user-select:none; }
 .pattern-generator [data-local-melody] input:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .pattern-generator [data-local-melody] .local-inactive { opacity:.55; }
 @media(max-width:480px) { .pattern-generator [data-local-melody] .arr-field { grid-template-columns:minmax(0,1fr); } }
+.pattern-generator [data-local-melody] .local-seed-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.pattern-generator [data-local-pin][aria-pressed=true] { border-color:var(--accent); color:var(--accent); }
+.pattern-generator [data-local-melody] input[readonly] { border-color:var(--accent); }
