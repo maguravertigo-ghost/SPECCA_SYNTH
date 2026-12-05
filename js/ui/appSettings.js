@@ -21,7 +21,7 @@ export function installAppSettings(){
     for(const button of document.querySelectorAll('.menu button')){const text=button.textContent.trim();if(dictionary[text])button.dataset.i18n=text;else if(reverse.has(text))button.dataset.i18n=reverse.get(text);}
     const formAction=document.querySelector('[data-action=generate-arrangement-form]');if(formAction)formAction.dataset.i18n='Arrangement form…';
     const apply=()=>{document.documentElement.lang=language;for(const e of document.querySelectorAll('[data-i18n]'))e.textContent=t(e.dataset.i18n);};
-    root.querySelector('.menu-btn').onclick=e=>{e.stopPropagation();root.classList.toggle('open');};document.addEventListener('click',e=>{if(!root.contains(e.target))root.classList.remove('open');});
+
     function show(kind){
         root.classList.remove('open');const d=document.createElement('dialog');d.className='app-dialog arr-dialog-box pattern-generator';d.setAttribute('aria-label',kind==='help'?'Help — SPECCA':kind==='about'?'About SPECCA':'Application language');
         d.innerHTML='<form method="dialog"><h2 class="arr-dialog-title"></h2><div class="arr-dialog-body"></div><footer class="arr-dialog-footer"><button class="btn" data-i18n="Close"></button></footer></form>';d.querySelector('h2').textContent=t(d.getAttribute('aria-label'));const body=d.querySelector('.arr-dialog-body');

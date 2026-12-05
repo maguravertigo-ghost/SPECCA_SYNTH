@@ -449,6 +449,7 @@ portableProjectInput.addEventListener('change',async()=>{
 });
 
 // ---------------- Menubar ----------------
+installAppSettings();
 menubar = mountMenubar({
     importProject:()=>portableProjectInput.click(),
     exportProject:exportPortableProject,
@@ -657,4 +658,3 @@ if (srSelect) {
         }
     });
 }
-installAppSettings();
