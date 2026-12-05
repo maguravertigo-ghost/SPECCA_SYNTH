@@ -1,10 +1,10 @@
-import { AUTOMATION, curvePoints, curveValue } from '../editor/automation.js';
+import { AUTOMATION, curvePoints, curveValue, automationPreset } from '../editor/automation.js';
 import {automationGridStep,automationGridLines,automationXToTick,tickToAutomationX,snapAutomationTick} from '../editor/automationGrid.js';
 
 export function mountAutomationEditor({ host, button, getPattern, getViewport, onWheel, onCommit }) {
     const panel=document.createElement('section'); panel.className='automation-editor'; panel.hidden=true;
     panel.innerHTML=`<div class="automation-tools"><strong>Pattern automation</strong><select aria-label="Automation parameter"><option value="pan">Pan</option><option value="fade">Fade</option></select>
-    <select aria-label="Curve preset"><option value="">Preset…</option><option value="up">Rise / Left → Right</option><option value="down">Fall / Right → Left</option><option value="center">Neutral</option></select>
+    <select aria-label="Curve preset"><option value="">Preset…</option><option value="up">Rise / Left → Right</option><option value="down">Fall / Right → Left</option><option value="center">Neutral</option><option value="triangle-up">Triangle · C → R → C → L → C</option><option value="triangle-down">Triangle · C → L → C → R → C</option></select>
     <label><input type="checkbox" data-smooth> Smooth</label><label><input type="checkbox" data-bypass> Bypass</label><button type="button" data-remove>Remove curve</button>
     <div class="automation-grid-tools"><label>X grid <select data-grid-x aria-label="Automation X grid"><option value="piano">Piano Roll</option><option value="1/4">1/4</option><option value="1/8">1/8</option><option value="1/16">1/16</option><option value="1/32">1/32</option><option value="1/64">1/64</option><option value="1/8T">1/8 triplet</option><option value="1/16T">1/16 triplet</option><option value="bar">Bar</option></select></label>
     <label>Y grid (px) <input data-grid-y aria-label="Automation Y grid pixels" type="number" min="4" max="160" step="1" value="20"></label>
@@ -31,6 +31,8 @@ export function mountAutomationEditor({ host, button, getPattern, getViewport, o
         button.textContent=`Automation${labels.length?' · '+labels.join(' / '):''}`;button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));
         panel.hidden=!active||!p;if(panel.hidden)return;
         const c=curve(),spec=AUTOMATION[id()],view=viewport();lastView=view;
+        selects[1].querySelector('[value="triangle-up"]').textContent=id()==='pan'?'Triangle ↑ · C → R → C → L → C':'Triangle ↑ · 50 → 100 → 50 → 0 → 50%';
+        selects[1].querySelector('[value="triangle-down"]').textContent=id()==='pan'?'Triangle ↓ · C → L → C → R → C':'Triangle ↓ · 50 → 0 → 50 → 100 → 50%';
         smooth.checked=!!c?.smooth;bypass.checked=!!c?.bypass;
         snap.textContent=`Snap X: ${snapping?'ON':'OFF'}`;snap.setAttribute('aria-checked',String(snapping));target.disabled=!snapping;
         const top=tools.offsetTop+tools.offsetHeight+8,bottom=footer.offsetHeight+8;
@@ -62,7 +64,7 @@ export function mountAutomationEditor({ host, button, getPattern, getViewport, o
     const commit=()=>{onCommit();render();};
     button.addEventListener('click',()=>{cancel();active=!active;render();});
     selects[0].addEventListener('change',()=>{cancel();render();});
-    selects[1].addEventListener('change',()=>{if(!selects[1].value)return;const c=ensure();if(!c)return;const v=selects[1].value;c.points=[{x:0,y:v==='center'?AUTOMATION[id()].neutral:v==='up'?0:1},{x:1,y:v==='center'?AUTOMATION[id()].neutral:v==='up'?1:0}];selects[1].value='';commit();});
+    selects[1].addEventListener('change',()=>{if(!selects[1].value)return;const c=ensure();if(!c)return;const v=selects[1].value;c.points=automationPreset(v,id());selects[1].value='';commit();});
     smooth.addEventListener('change',()=>{const c=ensure();if(c){c.smooth=smooth.checked;commit();}});
     bypass.addEventListener('change',()=>{const c=ensure();if(c){c.bypass=bypass.checked;commit();}});
     $('[data-remove]').addEventListener('click',()=>{const p=getPattern();if(p?.automation){delete p.automation[id()];commit();}});

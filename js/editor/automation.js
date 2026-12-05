@@ -59,3 +59,14 @@ export function automationPreview(pattern) {
         return `<path d="${path}" stroke="${spec.color}"${curve.bypass ? ' stroke-dasharray="12 8" opacity=".45"' : ''}/>`;
     }).join('');
 }
+
+// Values are normalised 0..1: pan L=0, C=.5, R=1; fade 0..100%.
+export function automationPreset(preset,parameter='pan') {
+    if(preset==='triangle-up'||preset==='triangle-down'){
+        const upper=preset==='triangle-up';
+        return [.5,upper?1:0,.5,upper?0:1,.5].map((y,i)=>({x:i/4,y}));
+    }
+    if(!['up','down','center'].includes(preset))return null;
+    const neutral=AUTOMATION[parameter]?.neutral??.5;
+    return [{x:0,y:preset==='center'?neutral:preset==='up'?0:1},{x:1,y:preset==='center'?neutral:preset==='up'?1:0}];
+}

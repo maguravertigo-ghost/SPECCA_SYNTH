@@ -31,3 +31,14 @@ test('automation summary distinguishes active, bypassed and empty curves', async
  assert.ok(automationPreview(patterns[1]).includes('stroke-dasharray'));
  assert.equal(automationPreview({}),'');
 });
+
+test('triangle presets use five evenly spaced points, mirrored extrema and smooth-compatible interpolation',async()=>{
+    const {automationPreset}=await import('../js/editor/automation.js');
+    for(const parameter of ['pan','fade']){
+        const up=automationPreset('triangle-up',parameter),down=automationPreset('triangle-down',parameter);
+        assert.deepEqual(up.map(p=>p.x),[0,.25,.5,.75,1]);
+        assert.deepEqual(up.map(p=>p.y),[.5,1,.5,0,.5]);
+        assert.deepEqual(down.map(p=>p.y),[.5,0,.5,1,.5]);
+        for(const smooth of [false,true])for(const point of up)assert.equal(curveValue({points:up,smooth},point.x),point.y);
+    }
+});
