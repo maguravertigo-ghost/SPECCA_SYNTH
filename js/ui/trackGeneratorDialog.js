@@ -9,7 +9,7 @@ import { generateTrack, TRACK_STYLES } from '../editor/trackGenerator.js';
 const MODES = {
     compose: { title: 'Compose a track', help: 'Create a melody, chords, bass and drums. Optionally borrow a melodic shape or rhythm from a MIDI. A borrowed drum pattern takes priority over the groove preset.' },
     variation: { title: 'MIDI variation', help: 'Keep the instruments, clip layout and tempo. Vary the phrasing or rhythm without changing the original pitch classes.' },
-    recompose: { title: 'New melody in a MIDI arrangement', help: 'Write new melodic parts and harmony in the source clips. Keep the instruments, timing of the clips, tempo changes and drums.' },
+    recompose: { title: 'Recompose MIDI · keep arrangement', help: 'Replace ALL melodic parts and harmony in an imported MIDI. Preserve its instruments, clip positions and lengths, tempo changes and original drums. Unlike Phrase ensemble, this does not build a new five-part arrangement from one phrase.' },
 };
 
 export async function openTrackGenerator(type,{project=null}={}) {
@@ -23,8 +23,8 @@ export async function openTrackGenerator(type,{project=null}={}) {
         dialog.innerHTML = `<form>
             <h2 class="arr-dialog-title" id="trackGeneratorTitle">${spec.title}</h2>
             <div class="arr-dialog-body">
-                <p class="muted">${spec.help} All processing is local.</p>
-                ${type==='compose'?`<label class="arr-field"><span>Composition</span><select name="compositionMode"><option value="classic">Classic · independent parts</option><option value="phrase">Phrase ensemble · 5 linked parts</option></select></label>
+                <p class="muted">${spec.help} All processing is local. Exact duplicate patterns reuse one definition; editing it changes all its placements.</p>
+                ${type==='compose'?`<label class="arr-field"><span>Composition</span><select name="compositionMode"><option value="classic">Classic · rule-based arrangement</option><option value="phrase">Phrase ensemble · 5 linked parts</option></select></label>
                 <fieldset data-base-phrase hidden><legend>Shared base phrase</legend>
                 <label class="arr-field"><span>Base phrase</span><select name="basePhrase"></select></label>
                 <label class="arr-field"><span>Local preset</span><select name="phrasePreset"></select></label>
@@ -36,7 +36,7 @@ export async function openTrackGenerator(type,{project=null}={}) {
                 ${type !== 'variation' ? `<label class="arr-field"><span>Style</span><select name="style"></select></label>
                     <label class="arr-field"><span>Mood</span><select name="mood"><option value="bright">Bright</option><option value="calm">Calm</option><option value="dramatic">Dramatic</option></select></label>
                     <label class="arr-field"><span>Key</span><select name="tonic"></select></label>` : ''}
-                ${type !== 'variation' ? `<label class="arr-field"><span>Development</span><select name="development"><option value="repeat">Repeat sections</option><option value="evolve">Evolving phrases</option></select></label>` : ''}
+                ${type !== 'variation' ? `<label class="arr-field"><span>Development</span><select name="development"><option value="repeat">Repeat theme · same melody</option><option value="evolve">Evolving phrases · melodic variations</option></select></label><p class="muted" data-development-info></p>` : ''}
                 ${type === 'compose' ? `<label class="arr-field"><span>Instruments</span><select name="palette"><option value="style">Style preset</option><option value="piano">Piano & strings</option><option value="electric">Electric keys & guitar</option><option value="synth">Synths</option></select></label>
                     <label class="arr-field"><span>Drum groove</span><select name="groove"><option value="style">Style preset</option></select></label>
                     <label class="arr-field"><span>Length</span><select name="bars"><option value="8">8 bars · sketch</option><option value="16" selected>16 bars · short track</option><option value="32">32 bars</option><option value="64">64 bars</option></select></label>
@@ -48,7 +48,7 @@ export async function openTrackGenerator(type,{project=null}={}) {
                 <details><summary>Repeatable variations</summary><label class="arr-field"><span>Seed</span><input type="number" name="seed" required min="0" max="4294967295"></label><p class="muted">Use the same number and settings to recreate a result.</p></details>
                 <p class="track-generator-error" role="alert" hidden></p>
             </div>
-            <div class="arr-dialog-footer"><button type="button" class="btn" data-cancel>Cancel</button><button class="btn btn-primary" type="submit">Generate track</button></div>
+            <div class="arr-dialog-footer"><button type="button" class="btn" data-cancel>Cancel</button><button class="btn btn-primary" type="submit">${type==='recompose'?'Recompose MIDI':type==='variation'?'Create MIDI variation':'Generate track'}</button></div>
         </form>`;
         const form = dialog.querySelector('form');
         const fields = form.elements;
@@ -64,11 +64,11 @@ export async function openTrackGenerator(type,{project=null}={}) {
         function updateBasePreview(){
             if(type!=='compose')return;
             const phrase=basePhrases.get(fields.basePhrase.value),generated=!phrase;
-            fields.phrasePreset.disabled=!generated;
+            fields.phrasePreset.disabled=!generated;fields.phrasePreset.title=generated?'Preset for generating the base phrase.':'Local preset is not used: the selected project/library phrase is the base.';
             const notes=phrase?.notes??generateLocalMelody({...LOCAL_PRESETS[fields.phrasePreset.value],lengthTicks:7680,ticksPerBar:1920,seed:fields.seed.value,tonic:Number(fields.tonic.value),mode:fields.mood.value==='dramatic'?'minor':'major'});
             const length=phrase?.lengthTicks??7680,svg=dialog.querySelector('[data-base-preview]');svg.replaceChildren();
             for(const n of notes.slice(0,4096)){const r=document.createElementNS('http://www.w3.org/2000/svg','rect');for(const [k,v] of Object.entries({x:n.tick/length*600,y:130-n.key/127*120,width:Math.max(1,n.dur/length*600),height:3,fill:'#79caba'}))r.setAttribute(k,v);svg.append(r);}
-            dialog.querySelector('[data-base-info]').textContent=`${phrase?.name??'Generated local phrase'} · ${notes.length} notes · source preview before harmonic adaptation. Result: 5 editable channels.`;
+            dialog.querySelector('[data-base-info]').textContent=`${phrase?.name??'Generated local phrase'} · ${notes.length} notes · source preview before harmonic adaptation. ${generated?'Local preset creates this base.':'Local preset is disabled because the selected phrase is the base.'} Result: 5 editable channels.`;
             dialog.querySelector('[data-phrase-variation]').textContent=fields.phraseVariation.value+'%';
         }
         function refreshBasePhrases(){
@@ -101,9 +101,16 @@ export async function openTrackGenerator(type,{project=null}={}) {
         if(type==='compose'){
             fields.compositionMode.addEventListener('change',updateComposition);
             dialog.querySelector('[data-manage-base]').onclick=()=>dialog.querySelector('[data-manage-library]').click();
-            fields.development.addEventListener('change',()=>{fields.phraseVariation.disabled=fields.development.value!=='evolve';});
             for(const name of ['basePhrase','phrasePreset','phraseVariation','seed','tonic','mood'])fields[name].addEventListener('input',updateBasePreview);
         }
+        function updateDevelopment(){
+            const evolving=fields.development?.value==='evolve';
+            if(fields.phraseVariation){fields.phraseVariation.disabled=!evolving;fields.phraseVariation.title=evolving?'Probability of melodic changes in later sections.':'Choose Evolving phrases to enable melodic variation.';}
+            const info=dialog.querySelector('[data-development-info]');
+            if(info)info.textContent=type==='compose'&&fields.compositionMode.value==='phrase'?(evolving?'Melody varies between sections. All parts retain the same four-bar harmonic cycle; bass and chords can repeat. Identical patterns are shared, not cloned.':'Repeat theme intentionally keeps the same melody. Choose Evolving phrases for melodic variants. All parts share a repeating four-bar harmonic cycle; identical patterns are reused.'):(evolving?'Develops phrases between sections; identical results reuse one pattern.':'Repeats sections. Identical results reuse one pattern.');
+        }
+        fields.development?.addEventListener('change',updateDevelopment);
+        fields.compositionMode?.addEventListener('change',updateDevelopment);
         showMIDI();
         rememberDialogControls(dialog,`track-generator:${type}`,[
             '[name=compositionMode]','[name=basePhrase]','[name=phrasePreset]','[name=phraseVariation]','[name=style]','[name=mood]','[name=palette]','[name=groove]','[name=tonic]','[name=bars]','[name=bpm]',
@@ -111,7 +118,7 @@ export async function openTrackGenerator(type,{project=null}={}) {
             '[name=libraryRoles]','[name=libraryVariation]','[name=seed]','details']);
         if(type==='compose')fields.libraryVariation.dispatchEvent(new Event('input',{bubbles:true}));
         if(type==='compose'){updateComposition();fields.development.dispatchEvent(new Event('change'));}
-        showMIDI();
+        showMIDI();updateDevelopment();
         let result = null;
         dialog.querySelector('[data-cancel]').addEventListener('click', () => dialog.close());
         const submit = form.querySelector('[type="submit"]');

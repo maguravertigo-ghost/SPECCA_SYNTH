@@ -6,7 +6,7 @@ const dictionary={
  'Import Project…':'Импорт проекта…','Export Project…':'Экспорт проекта…','Import MIDI as channels…':'Импорт MIDI как каналы…','Import NSF as notes…':'Импорт NSF как ноты…','Import WAV as audio channel…':'Импорт WAV…',
  Undo:'Отменить',Redo:'Повторить',Cut:'Вырезать',Copy:'Копировать',Paste:'Вставить',Delete:'Удалить',
  'Pattern library…':'Библиотека фраз…','Compose a track…':'Создать композицию…','MIDI variation…':'Вариация MIDI…',
- 'New melody in a MIDI arrangement…':'Новая мелодия в MIDI…','Saved projects':'Сохранённые проекты',
+ 'Recompose MIDI · keep arrangement…':'Пересочинить MIDI · сохранить аранжировку…','Saved projects':'Сохранённые проекты',
  'Arrangement form…':'Форма аранжировки…','About SPECCA':'О SPECCA','Help — SPECCA':'Справка — SPECCA',
  'Application language':'Язык программы','English':'Английский','Russian':'Русский',
  'Patterns and editing':'Паттерны и редактирование','Arranger and forms':'Аранжировщик и формы','Audio and Ghost':'Аудио и Ghost','Projects and transfer':'Проекты и перенос','Generation':'Генерация','Playback and mixer':'Воспроизведение и микшер',

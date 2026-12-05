@@ -94,3 +94,15 @@ test('modal styles stay in scale and evolving phrases differ without changing cl
         assert.ok(validNotes(evolving));
     }
 });
+
+test('all generator modes reuse only exact pattern definitions without changing placements',()=>{
+    const fingerprint=p=>JSON.stringify({...p,id:undefined,name:undefined,notes:p.notes.map(({id,...n})=>n)});
+    for(const options of [{bars:64,seed:1},{compositionMode:'phrase',bars:64,seed:1,evolution:false},{type:'recompose',source:sourceMIDI(),seed:1},{type:'variation',source:sourceMIDI(),seed:1}]){
+        const seq=generateTrack(options),keys=seq.patterns.map(fingerprint);
+        assert.equal(new Set(keys).size,keys.length);
+        assert.ok(seq.arrangement.every(c=>seq.patterns.some(p=>p.id===c.patternId)));
+        assert.equal(seq.generationInfo.patternReuse.definitions,seq.patterns.length);
+        assert.equal(seq.generationInfo.patternReuse.placements,seq.arrangement.length);
+        if(options.bars===64){assert.ok(seq.generationInfo.patternReuse.merged>0);assert.ok(seq.patterns.length<seq.arrangement.length);}
+    }
+});

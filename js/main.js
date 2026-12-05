@@ -380,7 +380,7 @@ async function generateProject(type) {
     if (!sequence || currentSequence !== previous) return;
     adaptToSoundfont(sequence, getSynth()?.soundBankManager.presetList);
     useSequence(sequence, null, { keepHistory: true });
-    setStatus(`Generated: ${sequence.name}`);
+    setStatus(`Generated: ${sequence.name} · ${sequence.patterns.length} unique patterns / ${sequence.arrangement.length} placements`);
     log(`Generated ${sequence.name} — ${sequence.arrangement.length} editable clips`);
 }
 

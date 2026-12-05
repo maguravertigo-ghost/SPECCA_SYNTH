@@ -1440,7 +1440,7 @@ body .log-box { -webkit-user-select:none; user-select:none; }
    Otherwise an intrinsic-width instrument group expands beyond its dialog. */
 .arr-field { min-width:0; }
 .arr-field > select,
-.arr-field > input:not([type="checkbox"]):not([type="radio"]) { flex:1 1 0; min-width:0; width:0; max-width:100%; }
+.arr-field > input:not([type="checkbox"]):not([type="radio"]) { flex:1 1 0; min-width:0; width:100%; max-width:100%; }
 .arr-field > select { text-overflow:ellipsis; }
 .instrument-fields { display:flex; flex-direction:column; gap:10px; min-width:0; max-width:100%; }
 .instrument-fields > * { min-width:0; }

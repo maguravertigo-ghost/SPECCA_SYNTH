@@ -1,3 +1,4 @@
+import {deduplicatePatterns} from './deduplicatePatterns.js';
 import {generatePhraseTrack} from './phraseTrack.js';
 import {libraryPhraseBar,PHRASE_ROLES} from './phraseLibrary.js';
 import { Sequence } from './sequence.js';
@@ -28,10 +29,16 @@ const randomFrom = seed => () => {
     return seed / 4294967296;
 };
 
+function finalizeGeneratedTrack(sequence){
+    const removed=deduplicatePatterns(sequence);
+    sequence.generationInfo={...sequence.generationInfo,patternReuse:{definitions:sequence.patterns.length,placements:sequence.arrangement.length,merged:removed}};
+    return sequence;
+}
+
 // Work with imported, editable data only. Nothing is uploaded and the source is never mutated.
 export function generateTrack({ type = 'compose', source = null, sourceUse = 'none', style = 'pop', mood = 'bright',
     palette = 'style', groove = 'style', evolution = false, tonic = 0, bars = 16, bpm, seed = 1, library = null, libraryMode = 'rules', libraryCollections = [], libraryRoles = PHRASE_ROLES, libraryVariation = .5, compositionMode='classic', basePhrase=null, phrasePreset='hook', phraseVariation=35 } = {}) {
-    if(type==='compose'&&compositionMode==='phrase')return generatePhraseTrack({preset:TRACK_STYLES[style]??TRACK_STYLES.pop,style,tonic,mode:(TRACK_STYLES[style]?.modes?.[+(mood==='dramatic')]??(mood==='dramatic'?'minor':'major')),bars,bpm,seed,basePhrase,phrasePreset,variation:phraseVariation,evolution,groove,palette});
+    if(type==='compose'&&compositionMode==='phrase')return finalizeGeneratedTrack(generatePhraseTrack({preset:TRACK_STYLES[style]??TRACK_STYLES.pop,style,tonic,mode:(TRACK_STYLES[style]?.modes?.[+(mood==='dramatic')]??(mood==='dramatic'?'minor':'major')),bars,bpm,seed,basePhrase,phrasePreset,variation:phraseVariation,evolution,groove,palette}));
     const eligibleLibrary=type==='compose'&&libraryMode!=='rules'?(library?.phrases??[]).filter(p=>p.beatsPerBar===4&&libraryRoles.includes(p.role)&&(!libraryCollections.length||libraryCollections.includes(library.sources.find(s=>s.id===p.sourceId)?.collection))):[];
     if(type==='compose'&&libraryMode!=='rules'&&!eligibleLibrary.length)throw new Error('No compatible library phrases: select a collection/role with 4 beats per bar, or use built-in rules.');
     libraryVariation=Math.max(0,Math.min(1,Number(libraryVariation)||0));
@@ -44,10 +51,10 @@ export function generateTrack({ type = 'compose', source = null, sourceUse = 'no
     if ((type !== 'compose' || sourceUse !== 'none') && !source?.patterns.some(p => p.notes.length)) {
         throw new Error('Choose a MIDI file that contains notes.');
     }
-    if (type === 'variation') return varyMIDI(source, sourceUse, random);
+    if (type === 'variation') return finalizeGeneratedTrack(varyMIDI(source, sourceUse, random));
     const motif = type === 'compose' && source ? readMotif(source, sourceUse) : {};
     const context = { preset, phrasesForStyle, tonic, mode, random, motif, evolution, groove: DRUM_GROOVES.some(([, id]) => id === groove) ? groove : preset.groove };
-    if (type === 'recompose') return recomposeMIDI(source, context);
+    if (type === 'recompose') return finalizeGeneratedTrack(recomposeMIDI(source, context));
 
     bars = Math.ceil(integer(bars, 16, 8, 64) / 4) * 4;
     const programs = PALETTES[palette] ?? preset.kit;
@@ -99,7 +106,7 @@ export function generateTrack({ type = 'compose', source = null, sourceUse = 'no
     }
     if(eligibleLibrary.length)seq.generationInfo={kind:'phrase-library',mode:libraryMode,seed:Number(seed),variation:libraryVariation,collections:[...new Set([...usedLibraryPhrases.values()].map(p=>library.sources.find(s=>s.id===p.sourceId)?.collection))],phraseIds:[...usedLibraryPhrases.keys()],sources:[...new Set([...usedLibraryPhrases.values()].map(p=>library.sources.find(s=>s.id===p.sourceId)?.name))]};
     if(seq.generationInfo)seq.name+=` · Library: ${seq.generationInfo.collections.slice(0,2).join(' + ')||'mixed'}`;
-    return seq;
+    return finalizeGeneratedTrack(seq);
 }
 
 function partNotes({ preset, groove, tonic, mode, motif, random, degree, chord, ticks, role, bar, contour, answer, resolve, full, development = 0 }) {
