@@ -292,6 +292,8 @@ export function mountPianoRoll(rootEl, opts = {}) {
 
     const updateScrollbar = () => {
         const visible = maxScrollX() > 0.5;
+        const width=Math.max(1,wrap.clientWidth-LABEL_W),track=Math.max(1,wrap.clientWidth-24);
+        scrollInput.style.setProperty('--scroll-grip',`${Math.min(track,Math.max(80,track*width/(width+maxScrollX())))}px`);
         scrollBar.classList.toggle('hidden', !visible);
         if (visible) {
             const max = maxScrollX();

@@ -330,6 +330,12 @@ const saveProjectToLocal = async () => {
 };
 
 const openProjectDialog = () => openProjectLibrary({
+    onRating:(name,rating)=>{
+        if(currentSavedKey!==name||!currentSequence)return;
+        const wasSaved=currentSequence.toJSON(0)===savedSnapshot;
+        currentSequence.rating=rating;commitEdit();
+        if(wasSaved)savedSnapshot=currentSequence.toJSON(0);
+    },
     onOpen: async name => {
         const previous = currentSequence;
         if (previous && previous.toJSON(0) !== savedSnapshot) {

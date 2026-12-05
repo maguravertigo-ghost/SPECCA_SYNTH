@@ -1499,3 +1499,18 @@ body .log-box { -webkit-user-select:none; user-select:none; }
 @media(max-width:480px) {
     .pattern-generator [data-spectrum] .arr-field { grid-template-columns:minmax(0,1fr); gap:5px; }
 }
+.project-sort { display:flex; gap:4px; flex-wrap:wrap; }
+.project-sort .btn { padding:4px 7px; font-size:12px; }
+.project-library-header { flex-wrap:wrap; }
+.project-rating { display:flex; flex-shrink:0; gap:2px; }
+.project-rating button { background:transparent; border:0; padding:4px 2px; color:#73737e; font-size:24px; cursor:pointer; line-height:1; }
+.project-rating button.rated { color:#ffda35; }
+.project-rating button:hover { color:#fff09a; }
+.project-rating button:focus-visible { outline:2px solid #7dbaff; border-radius:3px; }
+/* Broad horizontal grip, rather than the browser's small circular range thumb. */
+.pr-scrollbar input[type="range"] { appearance:none; -webkit-appearance:none; height:20px; background:transparent; margin:0; padding:0; }
+.pr-scrollbar input[type="range"]::-webkit-slider-runnable-track { height:16px; border-radius:4px; background:#141419; border:1px solid #444450; }
+.pr-scrollbar input[type="range"]::-webkit-slider-thumb { appearance:none; -webkit-appearance:none; width:var(--scroll-grip,100px); height:16px; margin-top:-1px; border:1px solid #9393a3; border-radius:4px; background:#626272; cursor:grab; }
+.pr-scrollbar input[type="range"]::-moz-range-track { height:16px; border-radius:4px; background:#141419; border:1px solid #444450; }
+.pr-scrollbar input[type="range"]::-moz-range-thumb { width:var(--scroll-grip,100px); height:14px; border:1px solid #9393a3; border-radius:4px; background:#626272; cursor:grab; }
+.pr-scrollbar input[type="range"]:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
