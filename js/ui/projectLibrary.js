@@ -1,3 +1,4 @@
+import {readDialogSession,writeDialogSession} from './dialogSession.js';
 import {rememberDialogControls} from './dialogSession.js';
 import {askName, confirmAction} from './dialogs.js';
 import {readProjectLibrary, writeProjectLibrary, copyProjectEntry, projectCopyName} from '../editor/projectLibrary.js';
@@ -10,7 +11,9 @@ export function openProjectLibrary({onOpen, onRename, onDelete, onRating}) {
     dialog.innerHTML = `<header class="arr-dialog-title project-library-header"><span>Saved projects</span><nav class="project-sort" aria-label="Sort projects"><button type="button" class="btn" data-sort="name" title="Sort by name">А–Я ↕</button><button type="button" class="btn" data-sort="rating" title="Sort by rating">★ ↕</button><button type="button" class="btn" data-sort="date" title="Sort by save date">Дата ↓</button></nav><span data-count></span><button type="button" class="btn project-library-close" data-close aria-label="Close saved projects" title="Close">×</button></header><div class="project-library-intro">Projects saved in this browser. Clones share the original WAV assets; deleting a project does not delete audio files.</div><label class="project-library-search">Search <input type="search" aria-label="Search saved projects" placeholder="Project name…"></label><div class="project-library-list" role="listbox" aria-label="Saved compositions"></div><output class="project-library-status" role="status"></output><footer class="arr-dialog-footer"><div class="project-library-actions" role="group" aria-label="Selected project actions"><button type="button" class="btn btn-primary" data-action="open">Open</button><button type="button" class="btn" data-action="clone">Clone</button><button type="button" class="btn" data-action="rename">Rename</button><button type="button" class="btn" data-action="delete">Delete</button></div><button type="button" class="btn" data-close>Close</button></footer>`;
     const list = dialog.querySelector('.project-library-list'), status = dialog.querySelector('output'), search = dialog.querySelector('input');
     const actionButtons = [...dialog.querySelectorAll('[data-action]')];
-    let sortKey='date',sortDirection=-1;
+    let sorting=readDialogSession('project-library-sort');
+    try{sorting=JSON.parse(localStorage.getItem('spessa-project-sort'))||sorting;}catch{}
+    let sortKey=['name','rating','date'].includes(sorting.key)?sorting.key:'date',sortDirection=sorting.direction===1?1:-1;
     let busy = false, selected = null, visibleNames = [];
     function updateControls() {
         for (const button of actionButtons) button.disabled = busy || selected === null;
@@ -95,6 +98,8 @@ export function openProjectLibrary({onOpen, onRename, onDelete, onRating}) {
     for(const button of dialog.querySelectorAll('[data-sort]'))button.onclick=()=>{
         if(busy)return;
         if(sortKey===button.dataset.sort)sortDirection*=-1;else{sortKey=button.dataset.sort;sortDirection=sortKey==='name'?1:-1;}
+        writeDialogSession('project-library-sort',{key:sortKey,direction:sortDirection});
+        try{localStorage.setItem('spessa-project-sort',JSON.stringify({key:sortKey,direction:sortDirection}));}catch{}
         for(const b of dialog.querySelectorAll('[data-sort]')){b.textContent=({name:'А–Я',rating:'★',date:'Дата'})[b.dataset.sort]+(b.dataset.sort===sortKey?(sortDirection===1?' ↑':' ↓'):' ↕');b.setAttribute('aria-pressed',String(b.dataset.sort===sortKey));}
         render();
     };
@@ -103,5 +108,6 @@ export function openProjectLibrary({onOpen, onRename, onDelete, onRating}) {
     dialog.addEventListener('cancel', e => { if (busy) e.preventDefault(); });
     dialog.addEventListener('close', () => { dialog.remove(); previousFocus?.focus(); }, {once:true});
     rememberDialogControls(dialog,'project-library',['input[type=search]']);
+    for(const b of dialog.querySelectorAll('[data-sort]'))b.textContent=({name:'А–Я',rating:'★',date:'Дата'})[b.dataset.sort]+(b.dataset.sort===sortKey?(sortDirection===1?' ↑':' ↓'):' ↕');
     document.body.append(dialog); render(); dialog.showModal(); search.focus();
 }

@@ -24,6 +24,7 @@ const ACTIONS = {
     'edit-paste':        'paste',
     'edit-delete':       'del',
 
+    'generate-arrangement-form':'arrangementForm',
     'generate-library': 'patternLibrary',
     'generate-compose':   'composeTrack',
     'generate-variation': 'varyTrack',

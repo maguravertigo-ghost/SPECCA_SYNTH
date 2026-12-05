@@ -1,3 +1,5 @@
+import {openArrangementForm} from './arrangementForm.js';
+import {shiftEmptyBar} from '../editor/arrangementForm.js';
 import {planArrangementMove,applyArrangementMove} from '../editor/arrangementMove.js';
 import {copyArrangement,pasteArrangement,toggleChannelSolo} from '../editor/arrangementClipboard.js';
 import {isTransportSpace} from './transportShortcuts.js';
@@ -50,6 +52,7 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
                 </div>
                 <output id="arrTime" class="arr-time">0:00.0 / 0:00.0</output>
                 <div class="arr-toolbar-options">
+                    <button id="arrForm" type="button" class="arr-control">Форма A–B…</button><button id="arrInsertBar" type="button" class="arr-control" title="Вставить пустой такт от начала такта курсора; сдвинуть MIDI и WAV справа">+1 такт →</button><button id="arrRemoveBar" type="button" class="arr-control" title="Удалить пустой такт у курсора; сдвинуть MIDI и WAV влево">← −1 такт</button>
                     <button id="arrAutomationView" type="button" class="arr-control" aria-pressed="false" title="Show pattern automation curves">Automation view</button>
                     <div class="arr-transport-group" role="group" aria-label="Loop range">
                         <button id="arrLoopAll" class="arr-control" type="button" aria-label="Loop entire track" title="Loop entire track">
@@ -806,7 +809,7 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
         const options = dialog.querySelector('.arr-pattern-options');
         for (const pattern of s.patterns.filter(p => p.channel === ch)) {
             const option = document.createElement('button');
-            option.type = 'button'; option.className = 'arr-menu-item'; option.textContent = pattern.name;
+            option.type = 'button'; option.className = 'arr-menu-item'; option.textContent = pattern.name + ((s.arrangementForm?.assignments?.[pattern.id]?.length)?` · [${s.arrangementForm.assignments[pattern.id].join(', ')}]`:'');
             option.setAttribute('aria-pressed', String(pattern.id === active?.id));
             option.addEventListener('click', () => {
                 focusPattern(ch, pattern.id);
@@ -1188,6 +1191,9 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
     };
 
     playBtn?.addEventListener('click', () => play());
+    const openForm=()=>{const sequence=getSeq();openArrangementForm({sequence,isCurrent:()=>getSeq()===sequence,onEdit:()=>edit(),onGenerate:()=>{state.loopEndTick=null;dragScale=null;markDirty();}});};
+    $('#arrForm').onclick=openForm;
+    for(const [id,direction] of [['arrInsertBar',1],['arrRemoveBar',-1]])$('#'+id).onclick=()=>{try{if(shiftEmptyBar(getSeq(),state.cursorTick,direction)){dragScale=null;edit();}else setStatus('No clips to shift.');}catch(error){setStatus(error.message);}};
     $('#arrMixer')?.addEventListener('click', () => onMixer?.());
     pauseBtn?.addEventListener('click', pause);
     $('#arrStop')?.addEventListener('click', () => stop(true));
@@ -1262,7 +1268,7 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
         root: rootEl,
         refresh: () => { markDirty(); },
         refreshAudio: updatePlayback,
-        play, pause, stop, editClips,
+        play, pause, stop, editClips, openForm,
         getCursorTick: () => state.cursorTick,
         importWav: () => {relinkChannel=null;$('#arrWavFile').click();},
         reset() {

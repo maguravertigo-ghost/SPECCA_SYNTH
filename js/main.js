@@ -448,6 +448,7 @@ portableProjectInput.addEventListener('change',async()=>{
 menubar = mountMenubar({
     importProject:()=>portableProjectInput.click(),
     exportProject:exportPortableProject,
+    arrangementForm:()=>{showArranger();arrangerView?.openForm();},
     patternLibrary: openPhraseLibrary,
     new: async () => {
         const previous = currentSequence;

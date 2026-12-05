@@ -11,6 +11,7 @@ function makeId(prefix) {
 export class Sequence {
     constructor(data = {}) {
         this.version = 1;
+        this.arrangementForm = data.arrangementForm ?? null;
         this.rating = Number.isInteger(data.rating)?Math.max(0,Math.min(5,data.rating)):0;
         this.arrangerSolo = data.arrangerSolo ?? null;
         this.generationInfo = data.generationInfo ?? null;
@@ -68,6 +69,7 @@ export class Sequence {
     toJSON(indent = 2) {
         return JSON.stringify({
             version: this.version,
+            arrangementForm: this.arrangementForm,
             rating: this.rating,
             arrangerSolo: this.arrangerSolo,
             generationInfo: this.generationInfo,

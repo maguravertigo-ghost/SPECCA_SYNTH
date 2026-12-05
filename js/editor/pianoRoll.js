@@ -1468,9 +1468,6 @@ export function mountPianoRoll(rootEl, opts = {}) {
                 updateScrollbar();
             }
             const pasted = [...state.selection];
-            const pitch = pasted[Math.floor(pasted.length / 2)].key;
-            const y = rowToY(layer().pitchMax - pitch);
-            if (y < HEADER_H || y >= wrap.clientHeight) state.scrollY = (layer().pitchMax - pitch) * ROW_H - wrap.clientHeight / 2;
             scheduleHotReload();
             onEdit?.();
             message(`Pasted ${pasted.length} note(s)`);
