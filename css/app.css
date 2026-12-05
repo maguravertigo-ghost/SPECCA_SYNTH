@@ -1518,3 +1518,10 @@ body .log-box { -webkit-user-select:none; user-select:none; }
 .form-matrix th,.form-matrix td { padding:8px; border:1px solid #444450; text-align:left; }
 .form-matrix input { width:22px; height:22px; accent-color:var(--accent); cursor:pointer; }
 .form-matrix thead { position:sticky; top:0; background:var(--panel); }
+.form-matrix .form-channel-row th { background:var(--panel-2); border-left:5px solid var(--channel-color); padding:10px 8px; }
+.form-channel-swatch { display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:8px; vertical-align:middle; }
+.form-channel-row small { color:var(--text-mut); font-weight:normal; }
+.form-matrix .form-pattern-row td:first-child { border-left:5px solid var(--channel-color); padding-left:20px; min-width:180px; }
+.form-pattern-name { display:block; color:var(--channel-color); font-weight:600; overflow-wrap:anywhere; }
+.form-pattern-row small { display:block; color:var(--text-mut); margin-top:4px; }
+.form-matrix .form-pattern-row td:not(:first-child) { text-align:center; }

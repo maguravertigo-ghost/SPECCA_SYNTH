@@ -1,3 +1,4 @@
+import {CHANNEL_COLORS as COLORS} from '../editor/channelColors.js';
 import {openArrangementForm} from './arrangementForm.js';
 import {shiftEmptyBar} from '../editor/arrangementForm.js';
 import {planArrangementMove,applyArrangementMove} from '../editor/arrangementMove.js';
@@ -25,12 +26,7 @@ const RULER_H    = 24;
 const LOOP_H     = 16;
 const MIN_BAR_W  = 80;
 
-const COLORS = [
-    '#4ec9b0','#dcdcaa','#c586c0','#ce9178','#569cd6','#888888',
-    '#e35b5b','#6bb0ff','#4ec9ff','#ffcc00','#ff6bcb','#6bffb2',
-    '#ff8c42','#f7a8b8','#9b7ede','#725fff','#4539ad','#2d8a85',
-    '#00b894','#83c94e','#bbc940','#dc9862','#b97052','#e1e7ee',
-];
+
 
 const escapeHtml = (text) => String(text).replace(/[&<>"']/g, (ch) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
