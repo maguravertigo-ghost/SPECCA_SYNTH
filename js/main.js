@@ -1,3 +1,5 @@
+import {deduplicatePatterns} from './editor/deduplicatePatterns.js';
+import {installAppSettings} from './ui/appSettings.js';
 import {packProject,unpackProject} from './editor/projectFile.js';
 import {getAudioAssetFile,installProjectAudio} from './core/audioTracks.js';
 import {installNumericInputs} from './ui/numericInputs.js';
@@ -162,6 +164,8 @@ function mountQuickTempo() {
 function useSequence(sequence, name = null, { keepHistory = false } = {}) {
     pianoRoll?.stop();
     arrangerView?.stop();
+    const merged=deduplicatePatterns(sequence);
+    if(merged)log(`Merged ${merged} identical pattern definitions; placements preserved.`);
     currentSequence = sequence;
     currentSavedKey = null;
     if (name) sequence.name = name;
@@ -653,3 +657,4 @@ if (srSelect) {
         }
     });
 }
+installAppSettings();
