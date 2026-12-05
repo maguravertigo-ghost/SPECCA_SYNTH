@@ -1528,3 +1528,8 @@ body .log-box { -webkit-user-select:none; user-select:none; }
 .arr-pattern-palette-item { display:flex; align-items:center; justify-content:space-between; gap:18px; }
 .arr-pattern-palette-item > span:first-child { min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .arr-pattern-phrases { flex-shrink:0; color:#ffdc65; }
+.pattern-generator [data-local-melody]:not([hidden]) { display:flex; flex-direction:column; gap:10px; min-width:0; margin:0; }
+.pattern-generator [data-local-melody] .arr-field { grid-template-columns:minmax(0,1fr) 150px; margin:4px 0; }
+.pattern-generator [data-local-melody] input { box-sizing:border-box; width:100%; min-width:0; padding:5px 8px; min-height:32px; color:var(--text); background:var(--panel-2); border:1px solid var(--border-hl); border-radius:4px; }
+.pattern-generator [data-local-preview] { width:100%; height:140px; background:#10141a; border:1px solid var(--border); }
+@media(max-width:480px) { .pattern-generator [data-local-melody] .arr-field { grid-template-columns:1fr; } }

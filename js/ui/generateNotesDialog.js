@@ -1,3 +1,4 @@
+import {mountLocalMelodyPanel} from './localMelodyPanel.js';
 import {spectrumNotes} from '../editor/spectrumNotes.js';
 import {rememberDialogControls} from './dialogSession.js';
 import {phrasePatternNotes} from '../editor/phraseLibrary.js';
@@ -6,7 +7,7 @@ import {readPhraseLibrary} from '../core/phraseLibraryStore.js';
 import {openPhraseLibrary} from './phraseLibrary.js';
 import { TONICS, DRUM_GROOVES, DRUM_SECTIONS, MELODIC_SECTIONS, MUSIC_PRESETS } from '../editor/noteGenerator.js';
 
-export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, preview = null, spectrum = null }) {
+export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, preview = null, spectrum = null, localContext = null }) {
     let library={sources:[],phrases:[]},libraryError='';
     try{library=await readPhraseLibrary();}catch(error){libraryError=error.message;}
     return new Promise(resolve => {
@@ -16,7 +17,7 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
         dialog.innerHTML = `<form method="dialog">
             <h2 class="arr-dialog-title">Generate ${isDrum ? 'drum groove' : 'notes'}</h2>
             <div class="arr-dialog-body">
-                <label class="arr-field"><span>Source</span><select name="source"><option value="rules">Built-in rules</option><option value="library">Library phrase</option><option value="spectrum">WAV spectrogram (experimental)</option></select></label>
+                <label class="arr-field"><span>Source</span><select name="source"><option value="rules">Built-in rules</option>${!isDrum&&localContext?'<option value="local">Local phrase generator</option>':''}<option value="library">Library phrase</option><option value="spectrum">WAV spectrogram (experimental)</option></select></label>
                 <fieldset data-spectrum hidden><legend>WAV → редактируемые ноты</legend>
                     <p class="muted">Источник — WAV-канал сразу под текущим, в пределах открытого паттерна. По одной основной высоте за раз: лучше отдельная мелодия или бас. Обертоны могут быть приняты за ноты.</p>
                     <label class="arr-field"><span>Порог начала ноты · яркость %</span><input name="threshold" type="number" min="1" max="100" step="0.1" value="65"></label>
@@ -62,6 +63,7 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
         </form>`;
         const form = dialog.querySelector('form');
         const fields = form.elements;
+        const localPanel=!isDrum&&localContext?mountLocalMelodyPanel({dialog,context:localContext,preview,isActive:()=>fields.source.value==='local'}):null;
         if (!isDrum) {
             fields.tonic.replaceChildren(...TONICS.map((name, i) => new Option(name, i)));
             fields.tonic.value = defaults.tonic ?? '0';
@@ -138,9 +140,9 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
         fields.role.replaceChildren(new Option('All compatible roles',''),...(isDrum?['drums']:['lead','bass','chords']).map(r=>new Option(r,r)));
         fields.collection.onchange=refreshPhrases;fields.role.onchange=refreshPhrases;fields.phrase.onchange=refreshPhrases;
         fields.source.onchange=()=>{
-            const useLibrary=fields.source.value==='library',useSpectrum=fields.source.value==='spectrum';libraryBox.hidden=!useLibrary;dialog.querySelector('[data-spectrum]').hidden=!useSpectrum;
+            const useLibrary=fields.source.value==='library',useSpectrum=fields.source.value==='spectrum',useLocal=fields.source.value==='local';libraryBox.hidden=!useLibrary;dialog.querySelector('[data-spectrum]').hidden=!useSpectrum;
             for(const input of dialog.querySelectorAll('[data-spectrum] input'))input.disabled=!useSpectrum;
-            for(const name of ['tonic','mode','style','preset','section'])if(fields[name])fields[name].closest('label').hidden=useLibrary||useSpectrum;
+            for(const name of ['tonic','mode','style','preset','section'])if(fields[name])fields[name].closest('label').hidden=useLibrary||useSpectrum||useLocal;
             if(fields.operation){
                 fields.operation.closest('label').querySelector('span').textContent=useSpectrum?'Ноты в паттерне':'Existing notes';
                 fields.operation.options[0].textContent=useSpectrum?'Заменить существующие':'Replace';
@@ -148,14 +150,14 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
             }
             dialog.querySelector('[value=generate]').title=useSpectrum?'Применить найденные ноты. Можно отменить одним Undo.':'Generate notes';
             dialog.querySelector('[value=cancel]').title=useSpectrum?'Закрыть без изменения нот':'Cancel';
-            refreshPhrases();updateSpectrum();
+            refreshPhrases();updateSpectrum();localPanel?.update();
         };
         dialog.querySelector('[data-manage]').onclick=async()=>{player.stop();await openPhraseLibrary();try{library=await readPhraseLibrary();libraryError='';}catch(error){libraryError=error.message;}if(dialog.open)refreshCollections();};
-        form.addEventListener('submit',e=>{if(e.submitter?.value==='generate'&&fields.source.value==='spectrum'&&(!spectralFrames||dialog.querySelector('[value=generate]').disabled))e.preventDefault();if(e.submitter?.value==='generate'&&fields.source.value==='library'&&!library.phrases.some(p=>p.id===fields.phrase.value))e.preventDefault();});
+        form.addEventListener('submit',e=>{if(e.submitter?.value==='generate'&&fields.source.value==='local'&&!localPanel?.getNotes().length)e.preventDefault();if(e.submitter?.value==='generate'&&fields.source.value==='spectrum'&&(!spectralFrames||dialog.querySelector('[value=generate]').disabled))e.preventDefault();if(e.submitter?.value==='generate'&&fields.source.value==='library'&&!library.phrases.some(p=>p.id===fields.phrase.value))e.preventDefault();});
         refreshCollections();
         rememberDialogControls(dialog,`pattern-generator:${isDrum?'drums':'melodic'}`,[
             '[name=source]','[name=collection]','[name=role]','[name=phrase]','[name=pitch]',
-            '[name=threshold]','[name=releaseMargin]','[name=minMs]','[name=gapMs]','[name=minKey]','[name=maxKey]','[name=tonic]','[name=mode]','[name=style]','[name=preset]','[name=section]','[name=operation]']);
+            '[name=threshold]','[name=releaseMargin]','[name=minMs]','[name=gapMs]','[name=minKey]','[name=maxKey]','[name=tonic]','[name=mode]','[name=style]','[name=preset]','[name=section]','[name=operation]',...(localPanel?.selectors??[])]);
         fields.source.onchange();
         dialog.addEventListener('cancel',()=>player.stop());
         form.addEventListener('submit',()=>player.stop());
@@ -164,7 +166,7 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
             const result = dialog.returnValue === 'generate' ? {
                 style: fields.style.value, section: fields.section?.value, preset: fields.preset?.value, tonic: Number(fields.tonic?.value ?? 0), mode: fields.mode?.value,
                 replace: !hasNotes || fields.operation?.value === 'replace',
-                notes:spectralNotes,source: fields.source.value, phrase: fields.source.value==='library'?library.phrases.find(p=>p.id===fields.phrase.value):null, pitch:fields.pitch?.value,
+                notes:fields.source.value==='local'?localPanel?.getNotes():spectralNotes,source: fields.source.value, phrase: fields.source.value==='library'?library.phrases.find(p=>p.id===fields.phrase.value):null, pitch:fields.pitch?.value,
             } : null;
             dialog.remove(); resolve(result);
         }, { once: true });
