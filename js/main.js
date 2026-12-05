@@ -1,4 +1,4 @@
-import {deduplicatePatterns} from './editor/deduplicatePatterns.js';
+import {deduplicatePatterns,deduplicatePlacements} from './editor/deduplicatePatterns.js';
 import {installAppSettings} from './ui/appSettings.js';
 import {packProject,unpackProject} from './editor/projectFile.js';
 import {getAudioAssetFile,installProjectAudio} from './core/audioTracks.js';
@@ -166,6 +166,8 @@ function useSequence(sequence, name = null, { keepHistory = false } = {}) {
     arrangerView?.stop();
     const merged=deduplicatePatterns(sequence);
     if(merged)log(`Merged ${merged} identical pattern definitions; placements preserved.`);
+    const stacked=deduplicatePlacements(sequence);
+    if(stacked)log(`Removed ${stacked} exact stacked duplicate placements.`,'warn');
     currentSequence = sequence;
     currentSavedKey = null;
     if (name) sequence.name = name;

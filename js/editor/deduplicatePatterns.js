@@ -16,3 +16,12 @@ export function deduplicatePatterns(sequence){
     if(assignments)for(const [id,target] of redirect){if(id===target)continue;assignments[target]=[...new Set([...(assignments[target]??[]),...(assignments[id]??[])])].sort();delete assignments[id];}
     sequence.patterns=kept;return redirect.size;
 }
+
+// Keep distinct clips/positions, removing only identical placement content (except ID).
+export function deduplicatePlacements(sequence){
+    const seen=new Set(),before=sequence.arrangement.length;
+    sequence.arrangement=sequence.arrangement.filter(({id,...clip})=>{
+        const key=JSON.stringify(canonical(clip));if(seen.has(key))return false;seen.add(key);return true;
+    });
+    return before-sequence.arrangement.length;
+}
