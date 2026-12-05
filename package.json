@@ -1,6 +1,6 @@
 {
   "name": "SPECCA_SYNTH",
-  "version": "1.45.0",
+  "version": "1.45.1",
   "main": "server.js",
   "scripts": {
     "test": "node --test",
