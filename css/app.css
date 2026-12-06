@@ -1598,3 +1598,52 @@ body .log-box { -webkit-user-select:none; user-select:none; }
 @media(max-width:480px) { .pattern-generator [data-spectrum] .arr-field { grid-template-columns:minmax(0,1fr); } }
 .pattern-generator [data-rules-settings]:not([hidden]) { display:flex; flex-direction:column; gap:10px; min-width:0; margin:0; }
 .pattern-generator [data-rules-settings] input { box-sizing:border-box; width:100%; min-height:34px; padding:5px 8px; color:var(--text); background:var(--panel-2); border:1px solid var(--border-hl); border-radius:4px; }
+/* Offline music textbook: fixed header, independently scrolling navigation and lesson. */
+.music-learning { box-sizing:border-box; width:min(1440px,calc(100vw - 24px)); height:calc(100dvh - 24px); max-width:none; max-height:calc(100dvh - 24px); padding:0; overflow:hidden; }
+.music-learning[open] { display:flex; flex-direction:column; }
+.music-learning .learning-header { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:16px 20px; border-bottom:1px solid var(--border); flex-shrink:0; }
+.music-learning .learning-header h1 { font-size:20px; line-height:1.3; margin:0; min-width:0; }
+.music-learning .learning-header .btn { flex-shrink:0; min-height:36px; }
+.music-learning .learning-layout { display:grid; grid-template-columns:290px minmax(0,1fr); flex:1; min-height:0; overflow:hidden; }
+.music-learning .learning-sidebar { display:flex; flex-direction:column; gap:12px; min-width:0; min-height:0; overflow-y:auto; padding:16px; background:var(--panel-2); border-right:1px solid var(--border); overscroll-behavior:contain; }
+.music-learning .learning-sidebar label { display:flex; flex-direction:column; gap:5px; font-size:12px; color:var(--text-mut); }
+.music-learning .learning-sidebar input,.music-learning .learning-sidebar select { box-sizing:border-box; display:block; width:100%; min-width:0; min-height:36px; padding:7px 9px; border:1px solid var(--border-hl); border-radius:4px; color:var(--text); background:var(--panel); color-scheme:dark; }
+.music-learning .learning-sidebar output { font-size:12px; color:var(--text-mut); }
+.music-learning nav section { margin-bottom:18px; }
+.music-learning nav h3 { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--text-mut); margin:0 0 6px; }
+.music-learning nav button { display:block; width:100%; box-sizing:border-box; border:1px solid transparent; border-radius:4px; background:transparent; color:var(--text); padding:9px; text-align:left; font:inherit; font-size:13px; line-height:1.4; cursor:pointer; overflow-wrap:anywhere; }
+.music-learning nav button:hover { background:var(--panel); }
+.music-learning nav button[aria-current=page] { border-color:var(--accent); background:var(--panel); color:var(--accent); }
+.music-learning .learning-content { min-height:0; min-width:0; overflow:auto; overscroll-behavior:contain; padding:28px clamp(16px,4vw,56px); }
+.music-learning article { max-width:850px; margin:0 auto; line-height:1.75; font-size:15px; color:var(--text); }
+.music-learning .learning-chapter-meta { font-size:12px; color:var(--text-mut); margin:0 0 6px; }
+.music-learning article h2 { font-size:26px; line-height:1.3; margin:0 0 22px; }
+.music-learning article h3 { font-size:18px; line-height:1.4; margin:24px 0 10px; }
+.music-learning article p { margin:0 0 16px; }
+.music-learning article ul,.music-learning article ol { padding-left:24px; margin:0 0 18px; }
+.music-learning article li { margin:6px 0; }
+.music-learning table { border-collapse:collapse; width:100%; margin:16px 0 24px; font-size:13px; table-layout:fixed; overflow-wrap:anywhere; }
+.music-learning th,.music-learning td { padding:9px; border:1px solid var(--border); text-align:left; vertical-align:top; }
+.music-learning th { background:var(--panel-2); }
+.music-learning dt { font-weight:700; color:var(--accent); margin-top:12px; }
+.music-learning dd { margin:0 0 10px; }
+.music-learning .learning-exercise { background:var(--panel-2); border:1px solid var(--border); border-radius:6px; margin-top:28px; padding:18px; }
+.music-learning .learning-exercise h3 { margin-top:0; }
+.music-learning summary { color:var(--accent); cursor:pointer; padding:8px 0; }
+.music-learning .learning-lesson-footer { display:flex; flex-wrap:wrap; justify-content:space-between; gap:10px; margin:24px 0 10px; }
+.music-learning [data-learning-done][aria-pressed=true] { border-color:var(--accent); color:var(--accent); }
+.music-learning .learning-diagram { margin:0 0 22px; padding:12px; background:var(--panel-2); border:1px solid var(--border); border-radius:6px; }
+.music-learning .learning-diagram svg { display:block; width:100%; max-height:180px; }
+.music-learning figcaption { font-size:12px; line-height:1.5; color:var(--text-mut); margin-top:6px; }
+.music-learning button:focus-visible,.music-learning input:focus-visible,.music-learning select:focus-visible,.music-learning summary:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+@media(max-width:700px) {
+ .music-learning { width:100vw; height:100dvh; max-height:100dvh; border-radius:0; }
+ .music-learning .learning-layout { grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(145px,30%) minmax(0,1fr); }
+ .music-learning .learning-header { padding:12px; gap:10px; }
+ .music-learning .learning-header h1 { font-size:16px; }
+ .music-learning .learning-sidebar { padding:12px; border-right:0; border-bottom:1px solid var(--border); }
+ .music-learning .learning-content { padding:20px 14px; }
+ .music-learning article { font-size:14px; }
+ .music-learning article h2 { font-size:22px; }
+ .music-learning th,.music-learning td { padding:6px; font-size:12px; }
+}
