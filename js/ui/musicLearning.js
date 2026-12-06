@@ -1,8 +1,10 @@
-import {MUSIC_COURSE,COURSE_GROUPS} from '../learning/musicCourse.js';
+import {MUSIC_COURSE as DEFAULT_COURSE,COURSE_GROUPS as DEFAULT_GROUPS} from '../learning/musicCourse.js';
 
-const STORAGE_KEY='specca.music-course.v1';
-export function openMusicLearning({language='en',returnFocus=null}={}){
- const existing=document.querySelector('dialog.music-learning');if(existing){existing.focus();return existing;}
+export function openMusicLearning({language='en',returnFocus=null,manual=null}={}){
+ const MUSIC_COURSE=manual?.chapters??DEFAULT_COURSE,COURSE_GROUPS=manual?.groups??DEFAULT_GROUPS;
+ const STORAGE_KEY=manual?'specca.program-help.v1':'specca.music-course.v1';
+ const existing=document.querySelector(manual?'dialog.program-help':'dialog.music-learning:not(.program-help)');if(existing){existing.focus();return existing;}
+ const titleId=manual?'programHelpTitle':'musicLearningTitle';
  const previousFocus=returnFocus??document.activeElement,ids=new Set(MUSIC_COURSE.map(l=>l.id));let saved={};
  try{saved=JSON.parse(localStorage.getItem(STORAGE_KEY)||'{}')??{};}catch{}
  let lang=['ru','en'].includes(saved.language)?saved.language:language==='ru'?'ru':'en';
@@ -10,8 +12,8 @@ export function openMusicLearning({language='en',returnFocus=null}={}){
  const completed=new Set((Array.isArray(saved.completed)?saved.completed:[]).filter(id=>ids.has(id)));
  const persist=()=>{try{localStorage.setItem(STORAGE_KEY,JSON.stringify({language:lang,last:current,completed:[...completed]}));}catch{}};
  const say=(ru,en)=>lang==='ru'?ru:en;
- const d=document.createElement('dialog');d.className='app-dialog arr-dialog-box music-learning';
- d.innerHTML=`<header class="learning-header"><h1 id="musicLearningTitle"></h1><button type="button" class="btn" data-learning-close></button></header>
+ const d=document.createElement('dialog');d.className='app-dialog arr-dialog-box music-learning'+(manual?' program-help':'');
+ d.innerHTML=`<header class="learning-header"><h1 id="${titleId}"></h1><button type="button" class="btn" data-learning-close></button></header>
  <div class="learning-layout"><aside class="learning-sidebar"><label class="learning-language"><span></span><select data-learning-language><option value="ru">Русский</option><option value="en">English</option></select></label>
  <label class="learning-search"><span></span><input type="search" data-learning-search autocomplete="off"></label>
  <output data-learning-progress></output><nav data-learning-nav></nav><p data-learning-empty hidden></p></aside>
@@ -19,7 +21,7 @@ export function openMusicLearning({language='en',returnFocus=null}={}){
  <section class="learning-exercise"><h3 data-learning-exercise-title></h3><p data-learning-exercise></p><details><summary data-learning-answer-label></summary><p data-learning-answer></p></details></section>
  <footer class="learning-lesson-footer"><button type="button" class="btn" data-learning-prev></button><button type="button" class="btn" data-learning-done aria-pressed="false"></button><button type="button" class="btn" data-learning-next></button></footer>
  </article></main></div>`;
- d.setAttribute('aria-labelledby','musicLearningTitle');
+ d.setAttribute('aria-labelledby',titleId);
  const $=s=>d.querySelector(s),search=$('[data-learning-search]'),nav=$('[data-learning-nav]'),content=$('.learning-content');
  function renderNavigation(){
   const query=search.value.trim().toLocaleLowerCase(lang),matches=MUSIC_COURSE.filter(l=>`${l.title[lang]} ${l.body[lang].replace(/<[^>]+>/g,' ')} ${l.exercise[lang]}`.toLocaleLowerCase(lang).includes(query));
@@ -30,7 +32,7 @@ export function openMusicLearning({language='en',returnFocus=null}={}){
    nav.append(group);
   }
   $('[data-learning-empty]').hidden=matches.length>0;
-  $('[data-learning-empty]').textContent=say('Ничего не найдено. Попробуйте «ритм», «аккорд» или «MIDI».','No matches. Try “rhythm”, “chord” or “MIDI”.');
+  $('[data-learning-empty]').textContent=manual?say('Ничего не найдено. Попробуйте «экспорт», «Seed» или «MIDI».','No matches. Try “export”, “Seed” or “MIDI”.'):say('Ничего не найдено. Попробуйте «ритм», «аккорд» или «MIDI».','No matches. Try “rhythm”, “chord” or “MIDI”.');
   $('[data-learning-progress]').textContent=say(`Изучено ${completed.size} из ${MUSIC_COURSE.length} · найдено ${matches.length}`,`Studied ${completed.size} of ${MUSIC_COURSE.length} · ${matches.length} found`);
  }
  function renderLesson(focus=false){
@@ -38,24 +40,24 @@ export function openMusicLearning({language='en',returnFocus=null}={}){
   $('[data-learning-meta]').textContent=`${index+1} / ${MUSIC_COURSE.length} · ${COURSE_GROUPS.find(([id])=>id===lesson.group)[1][lang]}`;
   $('[data-learning-heading]').textContent=lesson.title[lang];
   $('[data-learning-body]').innerHTML=lesson.body[lang];
-  $('[data-learning-diagram]').innerHTML=diagramFor(lesson.id,lang);
+  $('[data-learning-diagram]').innerHTML=manual?'':diagramFor(lesson.id,lang);
   $('[data-learning-exercise]').textContent=lesson.exercise[lang];
   $('[data-learning-answer]').textContent=lesson.answer[lang];
-  $('.learning-exercise details').open=false;
+  $('.learning-exercise details').open=false;$('.learning-exercise details').hidden=!!manual;
   $('[data-learning-prev]').disabled=index===0;$('[data-learning-next]').disabled=index===MUSIC_COURSE.length-1;
   $('[data-learning-done]').setAttribute('aria-pressed',String(completed.has(current)));
   $('[data-learning-done]').textContent=completed.has(current)?say('✓ Изучено · снять отметку','✓ Studied · unmark'):say('Отметить изученным','Mark as studied');
   content.scrollTop=0;if(focus)$('[data-learning-heading]').focus({preventScroll:true});
  }
  function render(){
-  d.lang=lang;$('#musicLearningTitle').textContent=say('Обучение — основы музыки','Learning — music fundamentals');
+  d.lang=lang;$('#'+titleId).textContent=manual?say('Справка — руководство по SPECCA','Help — SPECCA user manual'):say('Обучение — основы музыки','Learning — music fundamentals');
   $('[data-learning-close]').textContent=say('Закрыть','Close');
-  $('.learning-language span').textContent=say('Язык учебника','Textbook language');$('[data-learning-language]').value=lang;
-  $('.learning-search span').textContent=say('Поиск по учебнику','Search the textbook');
-  search.placeholder=say('Ноты, аккорды, ритм…','Notes, chords, rhythm…');
+  $('.learning-language span').textContent=say('Язык','Language');$('[data-learning-language]').value=lang;
+  $('.learning-search span').textContent=manual?say('Поиск по справке','Search the manual'):say('Поиск по учебнику','Search the textbook');
+  search.placeholder=manual?say('MIDI, Ghost, экспорт, Seed…','MIDI, Ghost, export, Seed…'):say('Ноты, аккорды, ритм…','Notes, chords, rhythm…');
   nav.setAttribute('aria-label',say('Категории и уроки','Categories and lessons'));
   content.setAttribute('aria-label',say('Материал урока','Lesson content'));
-  $('[data-learning-exercise-title]').textContent=say('Практика','Practice');
+  $('[data-learning-exercise-title]').textContent=manual?say('Проверка на практике','Try it'):say('Практика','Practice');
   $('[data-learning-answer-label]').textContent=say('Показать ответ / пояснение','Reveal answer / explanation');
   $('[data-learning-prev]').textContent=say('← Назад','← Previous');$('[data-learning-next]').textContent=say('Далее →','Next →');
   renderNavigation();renderLesson();
