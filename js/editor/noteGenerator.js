@@ -69,6 +69,7 @@ const grooves = {
     'half-time': ['Half-time', [[0, 6, 11], [0, 4, 14]], [8], eighths],
     euclidean: ['Euclidean', [euclideanPulses(16, 5)], [4, 12], euclideanPulses(16, 7)],
     dnb: ['Drum & Bass', [[0, 7, 10], [0, 3, 10, 14]], [4, 12], [0, 2, 3, 6, 8, 9, 10, 14, 15], { ghosts: [5, 11], open: [6, 14] }],
+    dance: ['Dance / Club', [[0, 4, 8, 12]], [4, 12], eighths, { open: offbeats, percussion: [[39, [4, 12]]] }],
     techno: ['Techno', [[0, 4, 8, 12]], [4, 12], [0, 2, 4, 6, 8, 10, 12, 14, 15], { open: offbeats, snareKey: 39 }],
     trance: ['Trance', [[0, 4, 8, 12]], [4, 12], [0, 2, 4, 6, 8, 10, 12, 14, 15], { open: offbeats, percussion: [[51, [0, 4, 8, 12]]] }],
     house: ['House', [[0, 4, 8, 12]], [4, 12], [2, 4, 6, 8, 10, 12, 14], { open: offbeats, percussion: [[54, [0, 4, 8, 12]]] }],
@@ -130,6 +131,7 @@ function buildDrums({ style, section, random, lengthTicks, ticksPerBar, steps, s
 
 // Shared genre templates: rhythm, bass rhythm and GM instruments for full tracks.
 export const MUSIC_PRESETS = {
+    dance: { title: 'Dance / Club', bpm: 128, groove: 'dance', kit: [81, 89, 38, 0], rhythm: [0, 2, 6, 8, 10, 14], bass: [2, 6, 10, 14] },
     techno: { title: 'Techno', bpm: 132, groove: 'techno', kit: [81, 89, 38, 0], rhythm: [0, 3, 6, 8, 11, 14], bass: [0, 2, 4, 6, 8, 10, 12, 14] },
     trance: { title: 'Trance', bpm: 138, groove: 'trance', kit: [81, 90, 39, 0], rhythm: [0, 2, 4, 7, 8, 10, 12, 14], bass: [2, 6, 10, 14] },
     house: { title: 'House', bpm: 124, groove: 'house', kit: [4, 0, 38, 0], rhythm: [0, 3, 6, 10, 14], bass: [0, 3, 8, 11, 14] },

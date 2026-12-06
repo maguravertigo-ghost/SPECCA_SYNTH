@@ -1,3 +1,4 @@
+import {mountRulesMelodyPanel} from './rulesMelodyPanel.js';
 import {mountLocalMelodyPanel} from './localMelodyPanel.js';
 import {spectrumNotes} from '../editor/spectrumNotes.js';
 import {rememberDialogControls} from './dialogSession.js';
@@ -56,7 +57,7 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
                     <svg data-note-preview viewBox="0 0 600 140" role="img" aria-label="Selected phrase notes"></svg>
                     <div class="pattern-preview-controls"><button type="button" class="btn" data-listen>▶ Preview</button><button type="button" class="btn" data-stop disabled>■ Stop</button><button type="button" class="btn" data-manage>Manage / add MIDI…</button></div>
                     <output class="muted" data-preview-status role="status">Preview uses the current channel instrument and project tempo.</output>
-                    <p class="muted">Repeats shorter phrases and clips longer ones to the current pattern. Preserves rhythm and velocity. May quote the original.</p>
+                    <p class="muted">Preview and playback show the exact fitted result: shorter phrases repeat, longer ones clip to this pattern. Pitch → Transpose uses Key below. Preserves rhythm and velocity. May quote the original.</p>
                 </fieldset>
                 ${isDrum ? '' : `<label class="arr-field"><span>Key</span><select name="tonic"></select></label>
                 <label class="arr-field"><span>Scale</span><select name="mode"><option value="major">Major</option><option value="minor">Minor</option></select></label>`}
@@ -99,7 +100,9 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
         if(emptyLocalButtons&&!emptyLocalButtons.children.length)emptyLocalButtons.remove();
         dockPreview('library',['[data-note-preview]','.generator-library .pattern-preview-controls','[data-preview-status]','[data-phrase-info]']);
         dockPreview('spectrum',['[data-spectrum-preview]','[data-spectrum-controls]','[data-spectrum-legend]','[data-spectrum-status]']);
-        const rulesPreview=document.createElement('section');rulesPreview.dataset.generatorPreview='rules';rulesPreview.innerHTML='<h3>Built-in rules</h3><p class="muted">Choose a rhythm, key and section in the settings panel. This source does not provide a live melody preview. Generate applies the notes; Undo restores the previous notes.</p>';previewPane.append(rulesPreview);previewSections.push(rulesPreview);
+        const rulesPreview=document.createElement('section');rulesPreview.dataset.generatorPreview='rules';previewPane.append(rulesPreview);previewSections.push(rulesPreview);
+        const patternContext=localContext??{lengthTicks:1920,ticksPerBar:1920,stepsPerBar:16};
+        const rulesPanel=mountRulesMelodyPanel({dialog,context:patternContext,preview,isDrum});
         if (!isDrum) {
             fields.tonic.replaceChildren(...TONICS.map((name, i) => new Option(name, i)));
             fields.tonic.value = defaults.tonic ?? '0';
@@ -175,13 +178,15 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
             const running=state==='loading'||state==='playing';stopButton.disabled=!running;listen.disabled=running||!preview||!selectedPhrase();
             previewStatus.textContent=state==='error'?`Preview unavailable: ${error.message}`:state==='loading'?'Preparing audio…':state==='playing'?'Playing · current channel instrument / project tempo':'Preview uses the current channel instrument and project tempo.';
         }});
+        let libraryNotes=[];
         function drawPreview(){
-            player.stop();const svg=dialog.querySelector('[data-note-preview]'),phrase=selectedPhrase();svg.replaceChildren();
+            player.stop();const svg=dialog.querySelector('[data-note-preview]'),phrase=selectedPhrase();svg.replaceChildren();libraryNotes=[];
             if(!phrase)return;
-            const shift=transposition(),keys=phrase.notes.map(n=>Math.max(0,Math.min(127,n.key+shift))),min=Math.min(...keys)-1,max=Math.max(...keys)+1,length=phrase.bars*phrase.beatsPerBar;
-            phrase.notes.forEach((n,i)=>{const rect=document.createElementNS('http://www.w3.org/2000/svg','rect');for(const [k,v] of Object.entries({x:n.beat/length*600,y:128-(keys[i]-min)/(max-min)*116,width:Math.max(1,n.duration/length*600),height:4,fill:'#79caba'}))rect.setAttribute(k,v);svg.append(rect);});
+            libraryNotes=phrasePatternNotes(phrase,{lengthTicks:patternContext.lengthTicks,timeDivision:preview?.timeDivision??patternContext.timeDivision??480,transpose:transposition()});
+            const keys=libraryNotes.map(n=>n.key),min=Math.min(...keys)-1,max=Math.max(...keys)+1;
+            libraryNotes.forEach(n=>{const rect=document.createElementNS('http://www.w3.org/2000/svg','rect');for(const [k,v] of Object.entries({x:n.tick/patternContext.lengthTicks*600,y:128-(n.key-min)/(max-min||1)*116,width:Math.max(1,n.dur/patternContext.lengthTicks*600),height:4,fill:'#79caba'}))rect.setAttribute(k,v);const title=document.createElementNS('http://www.w3.org/2000/svg','title');title.textContent=`MIDI ${n.key} · tick ${n.tick} · duration ${n.dur} · velocity ${n.vel}`;rect.append(title);svg.append(rect);});
         }
-        listen.onclick=()=>{const phrase=selectedPhrase();if(!preview||!phrase)return;const lengthTicks=phrase.bars*phrase.beatsPerBar*preview.timeDivision;player.play(phrasePatternNotes(phrase,{lengthTicks,timeDivision:preview.timeDivision,transpose:transposition()}),{lengthTicks,timeDivision:preview.timeDivision,bpm:preview.bpm});};
+        listen.onclick=()=>{if(!preview||!libraryNotes.length)return;player.play(libraryNotes,{lengthTicks:patternContext.lengthTicks,timeDivision:preview.timeDivision,bpm:preview.bpm});};
         stopButton.onclick=()=>player.stop();
         if(fields.pitch)fields.pitch.onchange=drawPreview;
         if(fields.tonic)fields.tonic.onchange=drawPreview;
@@ -208,7 +213,7 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
             for(const section of previewSections)section.hidden=section.dataset.generatorPreview!==fields.source.value;
             const useLibrary=fields.source.value==='library',useSpectrum=fields.source.value==='spectrum',useLocal=fields.source.value==='local';libraryBox.hidden=!useLibrary;dialog.querySelector('[data-spectrum]').hidden=!useSpectrum;
             for(const input of dialog.querySelectorAll('[data-spectrum] input'))input.disabled=!useSpectrum;
-            for(const name of ['tonic','mode','style','preset','section'])if(fields[name])fields[name].closest('label').hidden=useLibrary||useSpectrum||useLocal;
+            for(const name of ['tonic','mode','style','preset','section'])if(fields[name])fields[name].closest('label').hidden=useSpectrum||useLocal||(useLibrary&&name!=='tonic');
             if(fields.operation){
                 fields.operation.closest('label').querySelector('span').textContent=useSpectrum?'Ноты в паттерне':'Existing notes';
                 fields.operation.options[0].textContent=useSpectrum?'Заменить существующие':'Replace';
@@ -216,13 +221,13 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
             }
             dialog.querySelector('[value=generate]').title=useSpectrum?'Применить найденные ноты. Можно отменить одним Undo.':'Generate notes';
             dialog.querySelector('[value=cancel]').title=useSpectrum?'Закрыть без изменения нот':'Cancel';
-            refreshPhrases();updateSpectrum();localPanel?.update();
+            refreshPhrases();updateSpectrum();localPanel?.update();rulesPanel.update();
         };
         dialog.querySelector('[data-manage]').onclick=async()=>{player.stop();await openPhraseLibrary();try{library=await readPhraseLibrary();libraryError='';}catch(error){libraryError=error.message;}if(dialog.open)refreshCollections();};
-        form.addEventListener('submit',e=>{if(e.submitter?.value==='generate'&&fields.source.value==='local'&&!localPanel?.getNotes().length)e.preventDefault();if(e.submitter?.value==='generate'&&fields.source.value==='spectrum'&&(!spectralFrames||dialog.querySelector('[value=generate]').disabled))e.preventDefault();if(e.submitter?.value==='generate'&&fields.source.value==='library'&&!library.phrases.some(p=>p.id===fields.phrase.value))e.preventDefault();});
+        form.addEventListener('submit',e=>{if(e.submitter?.value==='generate'&&fields.source.value==='rules'&&!rulesPanel.getNotes().length)e.preventDefault();if(e.submitter?.value==='generate'&&fields.source.value==='local'&&!localPanel?.getNotes().length)e.preventDefault();if(e.submitter?.value==='generate'&&fields.source.value==='spectrum'&&(!spectralFrames||dialog.querySelector('[value=generate]').disabled))e.preventDefault();if(e.submitter?.value==='generate'&&fields.source.value==='library'&&!library.phrases.some(p=>p.id===fields.phrase.value))e.preventDefault();});
         refreshCollections();
         rememberDialogControls(dialog,`pattern-generator:${isDrum?'drums':'melodic'}`,[
-            '[name=source]','[name=collection]','[name=role]','[name=phrase]','[name=pitch]',
+            '[name=rulesSeed]','[name=source]','[name=collection]','[name=role]','[name=phrase]','[name=pitch]',
             '[name=spectrumMode]','[name=spectrumVoices]','[name=harmonicDb]','[name=spectrumHop]','[name=spectrumFFT]','[name=threshold]','[name=releaseMargin]','[name=minMs]','[name=gapMs]','[name=minKey]','[name=maxKey]','[name=tonic]','[name=mode]','[name=style]','[name=preset]','[name=section]','[name=operation]',...(localPanel?.selectors??[])]);
         fields.source.onchange();
         dialog.addEventListener('cancel',()=>player.stop());
@@ -232,7 +237,7 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
             const result = dialog.returnValue === 'generate' ? {
                 style: fields.style.value, section: fields.section?.value, preset: fields.preset?.value, tonic: Number(fields.tonic?.value ?? 0), mode: fields.mode?.value,
                 replace: !hasNotes || fields.operation?.value === 'replace',
-                notes:fields.source.value==='local'?localPanel?.getNotes():spectralNotes,source: fields.source.value, phrase: fields.source.value==='library'?library.phrases.find(p=>p.id===fields.phrase.value):null, pitch:fields.pitch?.value,
+                notes:fields.source.value==='rules'?rulesPanel.getNotes():fields.source.value==='local'?localPanel?.getNotes():fields.source.value==='library'?structuredClone(libraryNotes):spectralNotes,source: fields.source.value, phrase: fields.source.value==='library'?library.phrases.find(p=>p.id===fields.phrase.value):null, pitch:fields.pitch?.value,
             } : null;
             dialog.remove(); resolve(result);
         }, { once: true });

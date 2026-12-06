@@ -114,3 +114,13 @@ test('melodic sections change phrasing for bass, melody, arpeggios and chords wi
         }
     }
 });
+
+test('Dance is exposed as a shared drum groove and melodic/track genre',async()=>{
+ const {MUSIC_PRESETS}=await import('../js/editor/noteGenerator.js');
+ assert.ok(DRUM_GROOVES.some(([label,id])=>id==='dance'&&label.includes('Dance')));
+ assert.equal(MUSIC_PRESETS.dance.groove,'dance');
+ const drums=generatePatternNotes({...base,isDrum:true,style:'dance'});
+ assert.deepEqual(drums.filter(n=>n.key===36).map(n=>n.tick),[0,480,960,1440]);
+ assert.ok(drums.some(n=>n.key===46));
+ assert.ok(generatePatternNotes({...base,style:'melody',preset:'dance'}).length>0);
+});

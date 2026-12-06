@@ -1596,3 +1596,5 @@ body .log-box { -webkit-user-select:none; user-select:none; }
 .pattern-generator .spectrum-number-controls > input[type=range] { box-sizing:border-box; width:100%; min-width:0; min-height:28px; padding:0; accent-color:var(--accent); cursor:ew-resize; }
 .pattern-generator [data-spectrum] .local-inactive { opacity:.55; }
 @media(max-width:480px) { .pattern-generator [data-spectrum] .arr-field { grid-template-columns:minmax(0,1fr); } }
+.pattern-generator [data-rules-settings]:not([hidden]) { display:flex; flex-direction:column; gap:10px; min-width:0; margin:0; }
+.pattern-generator [data-rules-settings] input { box-sizing:border-box; width:100%; min-height:34px; padding:5px 8px; color:var(--text); background:var(--panel-2); border:1px solid var(--border-hl); border-radius:4px; }

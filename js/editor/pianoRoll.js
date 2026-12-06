@@ -1216,7 +1216,7 @@ export function mountPianoRoll(rootEl, opts = {}) {
         const reference=ghostNotesBelow(seq,pattern,state);
         const kind = channel.isDrum ? 'drums' : 'melodic';
         const choice = await chooseGeneratedNotes({ isDrum: channel.isDrum, hasNotes: pattern.notes.length > 0,
-            localContext:{...melodyHarmonySources(seq,pattern,state),lengthTicks:pattern.lengthTicks,ticksPerBar:seq.ticksPerBar,sourceNotes:pattern.notes.map(({key,tick,dur,vel})=>({key,tick,dur,vel}))},
+            localContext:{...melodyHarmonySources(seq,pattern,state),timeDivision:seq.timeDivision,stepsPerBar:seq.stepsPerBar,lengthTicks:pattern.lengthTicks,ticksPerBar:seq.ticksPerBar,sourceNotes:pattern.notes.map(({key,tick,dur,vel})=>({key,tick,dur,vel}))},
             spectrum:reference.audio?.length?{lengthTicks:pattern.lengthTicks,msToTicks:ms=>seq.secondsToTicks(seq.ticksToSeconds(reference.origin)+ms/1000)-reference.origin,load:(signal,options={})=>buildGhostSpectrogram(seq,reference,{signal,...options})}:null,
             defaults: generationDefaults[kind],preview:{timeDivision:seq.timeDivision,bpm:seq.tempo,
                 prepare:()=>prepareManualVoice(seq,channel),
@@ -1225,7 +1225,7 @@ export function mountPianoRoll(rootEl, opts = {}) {
         if (!choice || getSeq() !== seq || getPattern() !== pattern || getChannelInfo() !== channel) return;
         generationDefaults[kind] = choice;
         const transpose=choice.source==='library'&&choice.pitch==='transpose'&&!channel.isDrum?((choice.tonic-choice.phrase.tonic+18)%12)-6:0;
-        const notes = ['local','spectrum'].includes(choice.source)?choice.notes:choice.source==='library' ? phrasePatternNotes(choice.phrase,{lengthTicks:pattern.lengthTicks,timeDivision:seq.timeDivision,transpose}) : generatePatternNotes({ ...choice, isDrum: channel.isDrum,
+        const notes = ['rules','library','local','spectrum'].includes(choice.source)?choice.notes:choice.source==='library' ? phrasePatternNotes(choice.phrase,{lengthTicks:pattern.lengthTicks,timeDivision:seq.timeDivision,transpose}) : generatePatternNotes({ ...choice, isDrum: channel.isDrum,
             lengthTicks: pattern.lengthTicks, ticksPerBar: seq.ticksPerBar, stepsPerBar: seq.stepsPerBar });
         if (!notes.length) return;
         if (choice.replace) pattern.notes = [];
