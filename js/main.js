@@ -1,3 +1,4 @@
+import {openReconstruction} from './ui/reconstruction.js';
 import {deduplicatePatterns,deduplicatePlacements} from './editor/deduplicatePatterns.js';
 import {installAppSettings} from './ui/appSettings.js';
 import {importProject} from './editor/importProject.js';
@@ -466,6 +467,15 @@ menubar = mountMenubar({
     exportProject:exportPortableProject,
     arrangementForm:()=>{showArranger();arrangerView?.openForm();},
     patternLibrary: openPhraseLibrary,
+    reconstruction:()=>{arrangerView?.stop();pianoRoll?.stop();const project=currentSequence;openReconstruction({bpm:project?.tempo??98,onApply:async(notes,{name})=>{
+        if(currentSequence!==project)throw new Error('Project changed; reopen reconstruction.');
+        const incoming=new Sequence({tempo:project.tempo,timeDivision:project.timeDivision,channels:[{channel:0,program:0,isDrum:false,name:'Reconstruction · '+name}]});
+        const pat=incoming.createChannelPattern(0);pat.name='Reconstructed · review';
+        const converted=notes.map(n=>({key:n.key,tick:Math.round(project.secondsToTicks(n.start)),dur:Math.max(1,Math.round(project.secondsToTicks(n.start+n.duration)-project.secondsToTicks(n.start))),vel:n.velocity,track:0}));
+        pat.lengthTicks=Math.ceil(Math.max(...converted.map(n=>n.tick+n.dur))/(project.timeDivision*4))*project.timeDivision*4;
+        for(const n of converted)incoming.addNote(pat.id,n);incoming.placePattern(pat.id,0);
+        currentSequence=appendMidiChannels(project,[incoming]).sequence;commitEdit();refreshAll();showArranger();setStatus('Reconstruction added as editable MIDI · Undo available.');
+    }});},
     new: async () => {
         const previous = currentSequence;
         if (previous && previous.toJSON(0) !== savedSnapshot) {

@@ -1,5 +1,5 @@
 const { build } = require('esbuild');
-const { readFile, writeFile } = require('node:fs/promises');
+const { readFile, writeFile, mkdir, copyFile } = require('node:fs/promises');
 const { dirname, join, resolve } = require('node:path');
 
 const root = resolve(__dirname, '..');
@@ -14,6 +14,9 @@ function replaceOnce(source, before, after) {
 }
 
 async function buildBrowser() {
+    await mkdir(join(root,'js/vendor/pdfjs'),{recursive:true});
+    for(const name of ['pdf.mjs','pdf.worker.mjs'])await copyFile(join(root,'node_modules/pdfjs-dist/build',name),join(root,'js/vendor/pdfjs',name.replace('.mjs','.js').replace('pdf.worker','pdf-worker')));
+    await copyFile(join(root,'node_modules/pdfjs-dist/LICENSE'),join(root,'js/vendor/pdfjs/LICENSE'));
     await build({
         absWorkingDir: root,
         entryPoints: ['src/main.js'],

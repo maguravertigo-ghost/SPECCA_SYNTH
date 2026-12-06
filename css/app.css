@@ -1653,3 +1653,28 @@ body .log-box { -webkit-user-select:none; user-select:none; }
 .project-import-progress progress { width:100%; accent-color:var(--accent); }
 .project-import-progress textarea { box-sizing:border-box; width:100%; min-height:160px; padding:8px; margin:10px 0; background:var(--panel-2); color:var(--text); border:1px solid var(--border); border-radius:4px; font:12px var(--mono); }
 .project-import-progress summary { cursor:pointer; padding:6px 0; }
+
+/* Reconstruction workbench: reference stays visible beside import/settings. */
+.reconstruction { width:min(1500px,97vw); max-width:97vw; height:94dvh; max-height:94dvh; padding:0; overflow:hidden; color:var(--text); background:var(--panel); }
+.reconstruction[open] { display:flex; flex-direction:column; }
+.reconstruction > header,.reconstruction > footer { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:12px 18px; flex:none; border-bottom:1px solid var(--border); }
+.reconstruction h2 { font-size:18px; margin:0; }
+.reconstruction > footer { border-top:1px solid var(--border); flex-wrap:wrap; }
+.reconstruction [data-status] { flex:1; min-width:180px; overflow-wrap:anywhere; }
+.recon-layout { display:grid; grid-template-columns:310px minmax(0,1fr); flex:1; min-height:0; }
+.recon-layout > aside,.recon-layout > main { overflow:auto; min-width:0; padding:16px; }
+.recon-layout > aside { border-right:1px solid var(--border); }
+.reconstruction label { display:flex; flex-direction:column; gap:5px; margin:10px 0; font-size:12px; min-width:0; }
+.reconstruction input:not([type=checkbox]),.reconstruction select,.reconstruction textarea { width:100%; min-width:0; box-sizing:border-box; padding:7px; background:var(--panel-2); color:var(--text); border:1px solid var(--border); border-radius:4px; }
+.reconstruction input[type=number] { min-width:82px; }
+.reconstruction p { font-size:12px; line-height:1.5; overflow-wrap:anywhere; }
+.reconstruction canvas { display:block; width:100%; height:clamp(190px,33vh,440px); background:#090d12; }
+.recon-controls { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.recon-controls label { flex:1; min-width:150px; }
+.recon-controls select { width:auto; }
+.recon-table { overflow:auto; max-height:320px; }
+.recon-table table { width:100%; border-collapse:collapse; font-size:12px; }
+.recon-table td,.recon-table th { padding:4px; text-align:left; }
+.recon-table th { position:sticky; top:0; background:var(--panel); }
+@media(max-width:700px){ .recon-layout { grid-template-columns:minmax(0,1fr); grid-template-rows:35% minmax(0,1fr); } .reconstruction > header,.reconstruction > footer { padding:8px; } .reconstruction h2 { font-size:14px; } }
+.reconstruction canvas { position:sticky; top:0; z-index:2; }

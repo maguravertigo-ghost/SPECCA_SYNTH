@@ -26,6 +26,7 @@ const ACTIONS = {
 
     'generate-arrangement-form':'arrangementForm',
     'generate-library': 'patternLibrary',
+    'generate-reconstruction': 'reconstruction',
     'generate-compose':   'composeTrack',
     'generate-variation': 'varyTrack',
     'generate-recompose': 'recomposeTrack',

@@ -1,6 +1,6 @@
 {
   "name": "SPECCA_SYNTH",
-  "version": "1.52.0",
+  "version": "1.53.0",
   "main": "server.js",
   "scripts": {
     "test": "node --test",
@@ -13,6 +13,7 @@
   "license": "ISC",
   "dependencies": {
     "jsnes": "3.0.0",
+    "pdfjs-dist": "5.4.624",
     "spessasynth_core": "^4.4.10",
     "spessasynth_lib": "^4.4.8"
   },

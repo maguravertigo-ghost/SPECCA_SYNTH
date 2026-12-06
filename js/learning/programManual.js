@@ -758,6 +758,26 @@ export const PROGRAM_MANUAL={
         "ru": "Проверяйте результат сначала в небольшом проекте. Изменения нот и аранжировки можно отменять через Edit → Undo; для надёжной резервной копии используйте Export Project.",
         "en": "Try changes in a small project first. Use Edit → Undo for note and arrangement edits; use Export Project for a portable backup."
       }
+    },
+    {
+      "id": "reconstruction",
+      "group": "generate",
+      "title": {
+        "ru": "Реконструкция партии: WAV + MIDI / Jam PDF",
+        "en": "Part reconstruction: WAV + MIDI / Jam PDF"
+      },
+      "body": {
+        "ru": "<h3>Источники</h3><p>Generate → Reconstruct part открывает отдельную локальную мастерскую. Загрузите WAV-стэм и черновой MIDI либо текстовую шестиструнную табулатуру Jam PDF. Нотные PDF и сканы не распознаются. Каждый источник заменяет текущие кандидаты, а не открытый проект. Можно создать аккордовую гипотезу из строк D C D / Bb Am7 Dsus4; заголовки пропускаются, повторы ×N не разворачиваются.</p><h3>Совмещение</h3><p>Выберите начало участка WAV и длину 1–60 секунд. Положительный MIDI offset задерживает ноты относительно WAV. Для PDF задайте BPM, долей на такт и Capo: ритм приближён по координатам, а длительности не восстановлены по нотному стану. Высоты можно сдвинуть отдельной командой. Таблица редактирует начало/длину в секундах, MIDI key, velocity и принятие каждой ноты.</p><h3>Спектр и прослушивание</h3><p>Analyze строит жёлтый спектр под бирюзовыми нотами в диапазоне 24–108. Переключайте Mid, Left, Right и Side; после смены режима повторите анализ. Listen сравнивает WAV, MIDI или оба источника. MIDI звучит простым синтезом, не SoundFont проекта. Спектр относительный; обертоны не доказывают отдельные ноты.</p><h3>Уточнение и сохранение</h3><p>Refine сдвигает атаки принятых нот участка в пределах ±80 мс по росту энергии. Высоты и длительности не исправляет; проверьте результат и используйте Undo draft при ошибке. Save draft JSON сохраняет все кандидаты и параметры, но не WAV; автоматического сохранения при закрытии нет. Export MIDI выводит только принятые ноты со сдвигом. Add to project добавляет новый редактируемый канал, не меняя темп проекта; Edit → Undo отменяет добавление. WAV в проект добавляйте отдельно. Ударные и автоматическое объединение свидетельств разных источников пока не реализованы.</p>",
+        "en": "<h3>Sources</h3><p>Generate → Reconstruct part opens a local workbench. Load a WAV stem and draft MIDI or a Jam text-based six-string tablature PDF. Staff notation PDFs and scans are not recognized. Each valid source replaces draft candidates, not the project. Chord-only lines such as D C D or Bb Am7 Dsus4 can build a chord hypothesis; headings are skipped and ×N repeats are not expanded.</p><h3>Alignment</h3><p>Select WAV start and a 1–60 second section. Positive MIDI offset delays notes against WAV. For PDF choose BPM, beats per bar and Capo: rhythm is estimated from coordinates, not read from staff notation, and durations are approximate. Apply pitch shifts separately. The table edits seconds, duration, MIDI key, velocity and acceptance.</p><h3>Spectrum and audition</h3><p>Analyze draws a yellow spectrum behind mint notes for pitches 24–108. Switch Mid, Left, Right or Side and analyze again. Listen compares WAV, MIDI or both. MIDI uses a reference synth rather than the project SoundFont. Spectrum intensity is relative and harmonics do not prove additional notes.</p><h3>Refinement and output</h3><p>Refine adjusts accepted attacks within ±80 ms using energy rises in the chosen section. It does not correct pitch or duration; review and use Undo draft. Save draft JSON keeps all candidates and settings but not WAV; closing does not autosave. Export MIDI outputs accepted notes with offset. Add to project creates an editable channel without changing project tempo; Edit → Undo reverses insertion. Import reference WAV separately into the project. Drum analysis and automatic evidence fusion are not implemented yet.</p>"
+      },
+      "exercise": {
+        "ru": "Загрузите короткий стэм и MIDI, совместите их по времени, сравните звук и отмените пробное Refine.",
+        "en": "Load a short stem and MIDI, align them, compare audio and undo a trial Refine."
+      },
+      "answer": {
+        "ru": "Начните с одного узнаваемого фрагмента. Сохраните черновик до закрытия и сравнивайте с оригиналом.",
+        "en": "Start with a recognizable short passage. Save the draft before closing and compare against the source."
+      }
     }
   ]
 };
