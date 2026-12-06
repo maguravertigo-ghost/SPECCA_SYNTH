@@ -1,3 +1,5 @@
+// Local compatibility helpers for browsers without newer Promise statics.
+const pdfPromiseCompat = {withResolvers(){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};},try(fn,...args){return new Promise(resolve=>resolve(fn(...args)));}};
 /**
  * @licstart The following is the entire license notice for the
  * JavaScript code in this page
@@ -3038,7 +3040,7 @@ class AnnotationEditorUIManager {
     const {
       resolve,
       promise
-    } = Promise.withResolvers();
+    } = pdfPromiseCompat.withResolvers();
     const onEditorsRendered = evt => {
       if (evt.pageNumber === pageNumber) {
         this._eventBus._off("editorsrendered", onEditorsRendered);
@@ -3665,7 +3667,7 @@ class AnnotationEditorUIManager {
         return;
       }
     }
-    this.#updateModeCapability = Promise.withResolvers();
+    this.#updateModeCapability = pdfPromiseCompat.withResolvers();
     this.#currentDrawingSession?.commitOrRemove();
     if (this.#mode === AnnotationEditorType.POPUP) {
       this.#commentManager?.hideSidebar();
@@ -8290,7 +8292,7 @@ class MessageHandler {
       const sourceName = this.sourceName,
         targetName = data.sourceName,
         comObj = this.comObj;
-      Promise.try(action, data.data).then(function (result) {
+      pdfPromiseCompat.try(action, data.data).then(function (result) {
         comObj.postMessage({
           sourceName,
           targetName,
@@ -8332,7 +8334,7 @@ class MessageHandler {
   }
   sendWithPromise(actionName, data, transfers) {
     const callbackId = this.callbackId++;
-    const capability = Promise.withResolvers();
+    const capability = pdfPromiseCompat.withResolvers();
     this.callbackCapabilities[callbackId] = capability;
     try {
       this.comObj.postMessage({
@@ -8354,7 +8356,7 @@ class MessageHandler {
       comObj = this.comObj;
     return new ReadableStream({
       start: controller => {
-        const startCapability = Promise.withResolvers();
+        const startCapability = pdfPromiseCompat.withResolvers();
         this.streamControllers[streamId] = {
           controller,
           startCall: startCapability,
@@ -8373,7 +8375,7 @@ class MessageHandler {
         return startCapability.promise;
       },
       pull: controller => {
-        const pullCapability = Promise.withResolvers();
+        const pullCapability = pdfPromiseCompat.withResolvers();
         this.streamControllers[streamId].pullCall = pullCapability;
         comObj.postMessage({
           sourceName,
@@ -8386,7 +8388,7 @@ class MessageHandler {
       },
       cancel: reason => {
         assert(reason instanceof Error, "cancel must have a valid reason");
-        const cancelCapability = Promise.withResolvers();
+        const cancelCapability = pdfPromiseCompat.withResolvers();
         this.streamControllers[streamId].cancelCall = cancelCapability;
         this.streamControllers[streamId].isClosed = true;
         comObj.postMessage({
@@ -8415,7 +8417,7 @@ class MessageHandler {
         const lastDesiredSize = this.desiredSize;
         this.desiredSize -= size;
         if (lastDesiredSize > 0 && this.desiredSize <= 0) {
-          this.sinkCapability = Promise.withResolvers();
+          this.sinkCapability = pdfPromiseCompat.withResolvers();
           this.ready = this.sinkCapability.promise;
         }
         comObj.postMessage({
@@ -8453,7 +8455,7 @@ class MessageHandler {
           reason: wrapReason(reason)
         });
       },
-      sinkCapability: Promise.withResolvers(),
+      sinkCapability: pdfPromiseCompat.withResolvers(),
       onPull: null,
       onCancel: null,
       isCancelled: false,
@@ -8463,7 +8465,7 @@ class MessageHandler {
     streamSink.sinkCapability.resolve();
     streamSink.ready = streamSink.sinkCapability.promise;
     this.streamSinks[streamId] = streamSink;
-    Promise.try(action, data.data, streamSink).then(function () {
+    pdfPromiseCompat.try(action, data.data, streamSink).then(function () {
       comObj.postMessage({
         sourceName,
         targetName,
@@ -8518,7 +8520,7 @@ class MessageHandler {
           streamSink.sinkCapability.resolve();
         }
         streamSink.desiredSize = data.desiredSize;
-        Promise.try(streamSink.onPull || onFn).then(function () {
+        pdfPromiseCompat.try(streamSink.onPull || onFn).then(function () {
           comObj.postMessage({
             sourceName,
             targetName,
@@ -8570,7 +8572,7 @@ class MessageHandler {
           break;
         }
         const dataReason = wrapReason(data.reason);
-        Promise.try(streamSink.onCancel || onFn, dataReason).then(function () {
+        pdfPromiseCompat.try(streamSink.onCancel || onFn, dataReason).then(function () {
           comObj.postMessage({
             sourceName,
             targetName,
@@ -12826,7 +12828,7 @@ class BasePDFStreamReader {
   onProgress = null;
   _contentLength = 0;
   _filename = null;
-  _headersCapability = Promise.withResolvers();
+  _headersCapability = pdfPromiseCompat.withResolvers();
   _isRangeSupported = false;
   _isStreamingSupported = false;
   _loaded = 0;
@@ -13002,7 +13004,7 @@ class PDFDataTransportStreamReader extends BasePDFStreamReader {
         done: true
       };
     }
-    const capability = Promise.withResolvers();
+    const capability = pdfPromiseCompat.withResolvers();
     this._requests.push(capability);
     return capability.promise;
   }
@@ -13068,7 +13070,7 @@ class PDFDataTransportStreamRangeReader extends BasePDFStreamRangeReader {
         done: true
       };
     }
-    const capability = Promise.withResolvers();
+    const capability = pdfPromiseCompat.withResolvers();
     this._requests.push(capability);
     return capability.promise;
   }
@@ -13397,7 +13399,7 @@ class PDFFetchStreamReader extends BasePDFStreamReader {
 }
 class PDFFetchStreamRangeReader extends BasePDFStreamRangeReader {
   _abortController = new AbortController();
-  _readCapability = Promise.withResolvers();
+  _readCapability = pdfPromiseCompat.withResolvers();
   _reader = null;
   constructor(stream, begin, end) {
     super(stream, begin, end);
@@ -13648,7 +13650,7 @@ class PDFNetworkStreamReader extends BasePDFStreamReader {
         done: true
       };
     }
-    const capability = Promise.withResolvers();
+    const capability = pdfPromiseCompat.withResolvers();
     this._requests.push(capability);
     return capability.promise;
   }
@@ -13738,7 +13740,7 @@ class PDFNetworkStreamRangeReader extends BasePDFStreamRangeReader {
         done: true
       };
     }
-    const capability = Promise.withResolvers();
+    const capability = pdfPromiseCompat.withResolvers();
     this._requests.push(capability);
     return capability.promise;
   }
@@ -13860,7 +13862,7 @@ class PDFNodeStreamReader extends BasePDFStreamReader {
   }
 }
 class PDFNodeStreamRangeReader extends BasePDFStreamRangeReader {
-  _readCapability = Promise.withResolvers();
+  _readCapability = pdfPromiseCompat.withResolvers();
   _reader = null;
   constructor(stream, begin, end) {
     super(stream, begin, end);
@@ -13906,7 +13908,7 @@ class PDFObjects {
   #objs = Object.create(null);
   #ensureObj(objId) {
     return this.#objs[objId] ||= {
-      ...Promise.withResolvers(),
+      ...pdfPromiseCompat.withResolvers(),
       data: INITIAL_DATA
     };
   }
@@ -13967,7 +13969,7 @@ class PDFObjects {
 const MAX_TEXT_DIVS_TO_RENDER = 100000;
 const DEFAULT_FONT_SIZE = 30;
 class TextLayer {
-  #capability = Promise.withResolvers();
+  #capability = pdfPromiseCompat.withResolvers();
   #container = null;
   #disableProcessItems = false;
   #fontInspectorEnabled = !!globalThis.FontInspector?.enabled;
@@ -14511,7 +14513,7 @@ function getDocument(src = {}) {
 }
 class PDFDocumentLoadingTask {
   static #docId = 0;
-  _capability = Promise.withResolvers();
+  _capability = pdfPromiseCompat.withResolvers();
   _transport = null;
   _worker = null;
   docId = `d${PDFDocumentLoadingTask.#docId++}`;
@@ -14543,7 +14545,7 @@ class PDFDocumentLoadingTask {
   }
 }
 class PDFDataRangeTransport {
-  #capability = Promise.withResolvers();
+  #capability = pdfPromiseCompat.withResolvers();
   #progressiveDoneListeners = [];
   #progressiveReadListeners = [];
   #progressListeners = [];
@@ -14824,7 +14826,7 @@ class PDFPageProxy {
     }
     const intentPrint = !!(renderingIntent & RenderingIntentFlag.PRINT);
     if (!intentState.displayReadyCapability) {
-      intentState.displayReadyCapability = Promise.withResolvers();
+      intentState.displayReadyCapability = pdfPromiseCompat.withResolvers();
       intentState.operatorList = {
         fnArray: [],
         argsArray: [],
@@ -14934,7 +14936,7 @@ class PDFPageProxy {
     if (!intentState.opListReadCapability) {
       opListTask = Object.create(null);
       opListTask.operatorListChanged = operatorListChanged;
-      intentState.opListReadCapability = Promise.withResolvers();
+      intentState.opListReadCapability = pdfPromiseCompat.withResolvers();
       (intentState.renderTasks ||= new Set()).add(opListTask);
       intentState.operatorList = {
         fnArray: [],
@@ -15173,7 +15175,7 @@ class PDFPageProxy {
   }
 }
 class PDFWorker {
-  #capability = Promise.withResolvers();
+  #capability = pdfPromiseCompat.withResolvers();
   #messageHandler = null;
   #port = null;
   #webWorker = null;
@@ -15382,7 +15384,7 @@ class PDFWorker {
   }
 }
 class WorkerTransport {
-  downloadInfoCapability = Promise.withResolvers();
+  downloadInfoCapability = pdfPromiseCompat.withResolvers();
   #fullReader = null;
   #methodPromises = new Map();
   #networkStream = null;
@@ -15507,7 +15509,7 @@ class WorkerTransport {
       return this.destroyCapability.promise;
     }
     this.destroyed = true;
-    this.destroyCapability = Promise.withResolvers();
+    this.destroyCapability = pdfPromiseCompat.withResolvers();
     this.#passwordCapability?.reject(new Error("Worker was destroyed during onPassword callback"));
     const waitOn = [];
     for (const page of this.#pageCache.values()) {
@@ -15629,7 +15631,7 @@ class WorkerTransport {
       loadingTask._capability.reject(wrapReason(ex));
     });
     messageHandler.on("PasswordRequest", ex => {
-      this.#passwordCapability = Promise.withResolvers();
+      this.#passwordCapability = pdfPromiseCompat.withResolvers();
       try {
         if (!loadingTask.onPassword) {
           throw wrapReason(ex);
@@ -16003,7 +16005,7 @@ class InternalRenderTask {
     this.graphicsReady = false;
     this._useRequestAnimationFrame = useRequestAnimationFrame === true && typeof window !== "undefined";
     this.cancelled = false;
-    this.capability = Promise.withResolvers();
+    this.capability = pdfPromiseCompat.withResolvers();
     this.task = new RenderTask(this);
     this._cancelBound = this.cancel.bind(this);
     this._continueBound = this._continue.bind(this);

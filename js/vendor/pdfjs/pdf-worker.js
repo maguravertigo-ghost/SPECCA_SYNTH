@@ -1,3 +1,5 @@
+// Local compatibility helpers for browsers without newer Promise statics.
+const pdfPromiseCompat = {withResolvers(){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};},try(fn,...args){return new Promise(resolve=>resolve(fn(...args)));}};
 /**
  * @licstart The following is the entire license notice for the
  * JavaScript code in this page
@@ -3095,7 +3097,7 @@ class ChunkedStreamManager {
   aborted = false;
   currRequestId = 0;
   _chunksNeededByRequest = new Map();
-  _loadedStreamCapability = Promise.withResolvers();
+  _loadedStreamCapability = pdfPromiseCompat.withResolvers();
   _promisesByRequest = new Map();
   _requestsByChunk = new Map();
   constructor(pdfStream, args) {
@@ -3156,7 +3158,7 @@ class ChunkedStreamManager {
     if (chunksNeeded.size === 0) {
       return Promise.resolve();
     }
-    const capability = Promise.withResolvers();
+    const capability = pdfPromiseCompat.withResolvers();
     this._promisesByRequest.set(requestId, capability);
     const chunksToRequest = [];
     for (const chunk of chunksNeeded) {
@@ -4144,7 +4146,7 @@ class JBig2WasmImage {
       const {
         promise,
         resolve
-      } = Promise.withResolvers();
+      } = pdfPromiseCompat.withResolvers();
       const promises = [promise];
       if (this.#useWasm) {
         promises.push(jbig2({
@@ -6444,7 +6446,7 @@ class JpxImage {
       const {
         promise,
         resolve
-      } = Promise.withResolvers();
+      } = pdfPromiseCompat.withResolvers();
       const promises = [promise];
       if (!this.#useWasm) {
         this.#getJsModule(resolve);
@@ -33110,7 +33112,7 @@ class PartialEvaluator {
     const {
       promise,
       resolve
-    } = Promise.withResolvers();
+    } = pdfPromiseCompat.withResolvers();
     let preEvaluatedFont;
     try {
       preEvaluatedFont = this.preEvaluateFont(font);
@@ -58142,7 +58144,7 @@ class MessageHandler {
       const sourceName = this.sourceName,
         targetName = data.sourceName,
         comObj = this.comObj;
-      Promise.try(action, data.data).then(function (result) {
+      pdfPromiseCompat.try(action, data.data).then(function (result) {
         comObj.postMessage({
           sourceName,
           targetName,
@@ -58184,7 +58186,7 @@ class MessageHandler {
   }
   sendWithPromise(actionName, data, transfers) {
     const callbackId = this.callbackId++;
-    const capability = Promise.withResolvers();
+    const capability = pdfPromiseCompat.withResolvers();
     this.callbackCapabilities[callbackId] = capability;
     try {
       this.comObj.postMessage({
@@ -58206,7 +58208,7 @@ class MessageHandler {
       comObj = this.comObj;
     return new ReadableStream({
       start: controller => {
-        const startCapability = Promise.withResolvers();
+        const startCapability = pdfPromiseCompat.withResolvers();
         this.streamControllers[streamId] = {
           controller,
           startCall: startCapability,
@@ -58225,7 +58227,7 @@ class MessageHandler {
         return startCapability.promise;
       },
       pull: controller => {
-        const pullCapability = Promise.withResolvers();
+        const pullCapability = pdfPromiseCompat.withResolvers();
         this.streamControllers[streamId].pullCall = pullCapability;
         comObj.postMessage({
           sourceName,
@@ -58238,7 +58240,7 @@ class MessageHandler {
       },
       cancel: reason => {
         assert(reason instanceof Error, "cancel must have a valid reason");
-        const cancelCapability = Promise.withResolvers();
+        const cancelCapability = pdfPromiseCompat.withResolvers();
         this.streamControllers[streamId].cancelCall = cancelCapability;
         this.streamControllers[streamId].isClosed = true;
         comObj.postMessage({
@@ -58267,7 +58269,7 @@ class MessageHandler {
         const lastDesiredSize = this.desiredSize;
         this.desiredSize -= size;
         if (lastDesiredSize > 0 && this.desiredSize <= 0) {
-          this.sinkCapability = Promise.withResolvers();
+          this.sinkCapability = pdfPromiseCompat.withResolvers();
           this.ready = this.sinkCapability.promise;
         }
         comObj.postMessage({
@@ -58305,7 +58307,7 @@ class MessageHandler {
           reason: wrapReason(reason)
         });
       },
-      sinkCapability: Promise.withResolvers(),
+      sinkCapability: pdfPromiseCompat.withResolvers(),
       onPull: null,
       onCancel: null,
       isCancelled: false,
@@ -58315,7 +58317,7 @@ class MessageHandler {
     streamSink.sinkCapability.resolve();
     streamSink.ready = streamSink.sinkCapability.promise;
     this.streamSinks[streamId] = streamSink;
-    Promise.try(action, data.data, streamSink).then(function () {
+    pdfPromiseCompat.try(action, data.data, streamSink).then(function () {
       comObj.postMessage({
         sourceName,
         targetName,
@@ -58370,7 +58372,7 @@ class MessageHandler {
           streamSink.sinkCapability.resolve();
         }
         streamSink.desiredSize = data.desiredSize;
-        Promise.try(streamSink.onPull || onFn).then(function () {
+        pdfPromiseCompat.try(streamSink.onPull || onFn).then(function () {
           comObj.postMessage({
             sourceName,
             targetName,
@@ -58422,7 +58424,7 @@ class MessageHandler {
           break;
         }
         const dataReason = wrapReason(data.reason);
-        Promise.try(streamSink.onCancel || onFn, dataReason).then(function () {
+        pdfPromiseCompat.try(streamSink.onCancel || onFn, dataReason).then(function () {
           comObj.postMessage({
             sourceName,
             targetName,
@@ -60226,7 +60228,7 @@ class BasePDFStreamReader {
   onProgress = null;
   _contentLength = 0;
   _filename = null;
-  _headersCapability = Promise.withResolvers();
+  _headersCapability = pdfPromiseCompat.withResolvers();
   _isRangeSupported = false;
   _isStreamingSupported = false;
   _loaded = 0;
@@ -60362,7 +60364,7 @@ class WorkerTask {
   constructor(name) {
     this.name = name;
     this.terminated = false;
-    this._capability = Promise.withResolvers();
+    this._capability = pdfPromiseCompat.withResolvers();
   }
   get finished() {
     return this._capability.promise;
@@ -60485,7 +60487,7 @@ class WorkerMessageHandler {
           msgHandler: handler
         }),
         fullReader = pdfStream.getFullReader();
-      const pdfManagerCapability = Promise.withResolvers();
+      const pdfManagerCapability = pdfPromiseCompat.withResolvers();
       let newPdfManager,
         cachedChunks = [],
         loaded = 0;
