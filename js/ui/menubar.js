@@ -4,9 +4,18 @@ import { log } from '../core/log.js';
 const ACTIONS = {
     'file-new':          'new',
     'file-open':         'open',
+    'file-import-project':'importProject',
+    'file-export-project':'exportProject',
+    'file-import-channels': 'importChannels',
+    'file-import-nsf': 'importNsf',
+    'file-import-wav': 'importWav',
+    'file-open-project': 'openProject',
 	'file-project-settings': 'projectSettings',
     'file-save':         'save',
     'file-save-as':      'saveAs',
+    'file-save-tracks':  'saveTracks',
+    'file-save-channel-files': 'saveChannelFiles',
+    'file-export-wav': 'exportWav',
 
     'edit-undo':         'undo',
     'edit-redo':         'redo',
@@ -15,8 +24,13 @@ const ACTIONS = {
     'edit-paste':        'paste',
     'edit-delete':       'del',
 
+    'generate-arrangement-form':'arrangementForm',
+    'generate-library': 'patternLibrary',
+    'generate-compose':   'composeTrack',
+    'generate-variation': 'varyTrack',
+    'generate-recompose': 'recomposeTrack',
+
     'player-open':       'openPlayer',
-	'player-mixer':      'mixer',
     'player-save-playlist':  'savePlaylist',
     'player-clear-playlist': 'clearPlaylist',
 };
@@ -54,7 +68,7 @@ export function mountMenubar(handlers = {}) {
             if (!action) return;
             const fn = handlers[action];
             if (typeof fn === 'function') {
-                try { fn(); }
+                try { Promise.resolve(fn()).catch(err => log(`Menu [${action}] failed: ${err}`, 'error')); }
                 catch (err) { log(`Menu [${action}] failed: ${err}`, 'error'); }
             } else {
                 log(`Menu [${action}] — not wired yet`, 'warn');
