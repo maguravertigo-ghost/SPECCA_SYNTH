@@ -1,7 +1,30 @@
+import {melodyHarmonySources} from './melodyHarmony.js';
+import {patternOptions} from './patternNames.js';
+import {buildGhostSpectrogram} from '../ui/ghostSpectrogram.js';
+import {setSelectedNoteDuration} from './noteDuration.js';
+import {ghostNotesBelow} from './ghostNotes.js';
+import {isTransportSpace} from '../ui/transportShortcuts.js';
+import {phrasePatternNotes} from './phraseLibrary.js';
+import {openDrumSequencer} from '../ui/drumSequencer.js';
+import {prepareAudio,createAudioFollower} from '../core/audioTracks.js';
+import {getAudioContext,getAudioOutput} from '../core/synth.js';
+import { openChipSynth } from '../ui/chipSynthDialog.js';
+import { mountManualKeyboard } from '../ui/manualKeyboard.js';
+import { startManualVoice, silenceManualVoices, prepareManualVoice } from '../core/manualVoice.js';
+import { recordedSegments } from './liveRecording.js';
+import { prepareChipBank } from '../core/synth.js';
+import { mountAutomationEditor } from '../ui/automationEditor.js';
+import { choosePitchFix } from '../ui/fixNotesDialog.js';
 // js/editor/pianoRoll.js
+import { getInstrumentLabel, mountInstrumentFields } from '../ui/instrumentFields.js';
+import { chooseGeneratedNotes } from '../ui/generateNotesDialog.js';
+import { generatePatternNotes, withoutNoteConflicts } from './noteGenerator.js';
+import { confirmAction } from '../ui/dialogs.js';
+import { instrumentTooltip } from './instruments.js';
 import { log } from '../core/log.js';
-import { writeMIDIFromSequence } from './exportMidi.js';
-import { getSynth, getAudioContext, getSequencer, resumeAudio, loadSong, applyChannelMix, setMasterVolume } from '../core/synth.js';
+import { copyNotes, planPaste } from './noteClipboard.js';
+import { writePatternMIDI, writePatternMixMIDI } from './exportMidi.js';
+import { getSequencer, initSynth, loadSong, applyChannelMix, bindMasterVolume } from '../core/synth.js';
 
 const NOTE_NAMES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
 const BLACK_KEYS = new Set([1,3,6,8,10]);
@@ -18,47 +41,6 @@ const DRUM_NAMES = {
     80:'TriMute',81:'TriOpen',
 };
 
-const LAYER_DEFS = [
-    { id:'drums',   name:'DRUMS',   color:'#888888', channel:9, isDrum:true,  pitchMin:35, pitchMax:81, defaultProgram:0,
-      presets:[
-        {name:'Standard',   program:0},  {name:'Room',       program:8},
-        {name:'Power',      program:16}, {name:'Electronic', program:24},
-        {name:'TR-808',     program:25}, {name:'Jazz',       program:32},
-        {name:'Brush',      program:40}, {name:'Orchestra',  program:48},
-      ]},
-    { id:'piano',   name:'PIANO',   color:'#4ec9b0', channel:0, isDrum:false, pitchMin:48, pitchMax:83, defaultProgram:0,
-      presets:[
-        {name:'Grand Piano',    program:0}, {name:'Bright Piano',   program:1},
-        {name:'Electric Piano', program:4}, {name:'Harpsichord',    program:6},
-        {name:'Organ',          program:19},{name:'Nylon Guitar',   program:24},
-        {name:'Steel Guitar',   program:25},
-      ]},
-    { id:'bass',    name:'BASS',    color:'#dcdcaa', channel:1, isDrum:false, pitchMin:36, pitchMax:60, defaultProgram:33,
-      presets:[
-        {name:'Finger Bass',  program:33}, {name:'Picked Bass',  program:34},
-        {name:'Slap Bass',    program:36}, {name:'Synth Bass 1', program:38},
-        {name:'Synth Bass 2', program:39},
-      ]},
-    { id:'strings', name:'STRINGS', color:'#c586c0', channel:2, isDrum:false, pitchMin:48, pitchMax:83, defaultProgram:48,
-      presets:[
-        {name:'String Ensemble', program:48}, {name:'Slow Strings',  program:49},
-        {name:'Pizzicato',       program:45}, {name:'Tremolo',       program:44},
-        {name:'Viola',           program:41}, {name:'Cello',         program:42},
-      ]},
-    { id:'brass',   name:'BRASS',   color:'#ce9178', channel:3, isDrum:false, pitchMin:48, pitchMax:83, defaultProgram:61,
-      presets:[
-        {name:'Brass Section', program:61}, {name:'Trumpet',  program:56},
-        {name:'Trombone',      program:57}, {name:'Sax',      program:65},
-        {name:'Flute',         program:73}, {name:'Clarinet', program:71},
-      ]},
-    { id:'fx',      name:'FX',      color:'#569cd6', channel:4, isDrum:false, pitchMin:48, pitchMax:83, defaultProgram:120,
-      presets:[
-        {name:'FX 1 (Rain)',       program:120}, {name:'FX 2 (Soundtrack)',program:121},
-        {name:'FX 3 (Crystal)',    program:122}, {name:'FX 4 (Atmosphere)',program:123},
-        {name:'FX 5 (Brightness)', program:124}, {name:'FX 6 (Goblins)',   program:125},
-      ]},
-];
-
 const DUR_BUTTONS = [
     { label:'1', mult:1 },
     { label:'2', mult:2 },
@@ -69,42 +51,78 @@ const DUR_BUTTONS = [
 const HEADER_H = 20;
 const LABEL_W  = 64;
 const ROW_H    = 20;
-const MIN_CELL_W = 18;
+const MIN_CELL_W = 6;
 
 export function mountPianoRoll(rootEl, opts = {}) {
     if (!rootEl) return null;
 
     const {
         getSequence,
-        getActivePatternId,
-        onNoteChange,
-        onRequestNewSequence,
+        getChannelPattern,
+        onPatternSelect,
+        onInstrumentChange,
+        onEdit,
+        onAudioEffects,
+        onMixer,
         onBackToArranger,
     } = opts;
 
     rootEl.innerHTML = `
         <div class="pr-shell">
-            <div class="pr-layer-bar" id="prLayerBar"></div>
-            <div class="pr-toolbar">
-			    <button id="prBackBtn" class="pr-t-btn" type="button" title="Back to Arranger">← Arranger</button>
-                <span class="pr-sep"></span>
-                <label class="pr-num" title="Master volume">
-                    <span>Vol</span>
-                    <input id="prMasterVol" type="range" min="0" max="100" value="100" style="width:90px">
+            <div class="pr-layer-bar">
+                <strong id="prChannelName"></strong>
+                <label id="prPatternField" class="pr-num" hidden><span>Pattern</span> <select id="prPatternSelect"></select></label>
+                <button id="prInstrumentBtn" class="pr-t-btn" type="button">Instrument…</button>
+                <button id="prChipSynth" class="pr-t-btn" type="button" hidden>Chiptune…</button>
+                <button id="prNewPattern" class="pr-t-btn" type="button">New pattern</button>
+                <label id="prBarsField" class="pr-num" title="Length of this pattern and all its clips"><span>Bars</span>
+                    <input id="prPatternBars" type="number" min="1" max="1024" step="1" aria-label="Pattern length in bars">
                 </label>
+                <button id="prDeletePattern" class="pr-t-btn" type="button" title="Delete pattern and all its clips">Delete pattern</button>
+                <button id="prGhost" class="pr-t-btn" type="button" aria-pressed="false" title="Show notes from the channel immediately below, aligned to this clip. Visual only; MIX controls playback separately.">Ghost</button>
+                <button id="prKeyboard" class="pr-t-btn" type="button" aria-pressed="false" title="Play the current sound with mouse or computer keyboard">▥ Piano</button>
+                <button id="prAudioEffects" class="pr-t-btn" type="button" title="Shared audio effect parameters">Audio FX…</button>
+                <button id="prEffects" class="pr-t-btn" type="button" aria-pressed="false">Automation</button>
+                <button id="prGenerate" class="pr-t-btn" type="button" title="Generate notes for this pattern"><span class="material-icon" aria-hidden="true">auto_awesome</span> Generate</button>
+                <button id="prDrumSequencer" class="pr-t-btn" type="button" hidden title="Build a drum loop in a step matrix">Drum sequencer…</button>
+                <button id="prFixNotes" class="pr-t-btn" type="button" title="Correct out-of-scale pitches">FIX</button>
+            </div>
+            <div class="pr-toolbar">
+			    <button id="prBackBtn" class="pr-t-btn" type="button" title="Back to Arranger"><span class="material-icon" aria-hidden="true">arrow_back</span> Arranger</button>
+                <span class="pr-sep"></span>
+                <div class="pr-volume-controls">
+                    <span id="prChannelMute" role="status" aria-label="Current channel mute status" title="Current channel mute status" hidden></span>
+                    <label class="pr-num" title="Master volume">
+                        <span>Vol</span>
+                        <input id="prMasterVol" type="range" min="0" max="100" step="1" value="100" aria-label="Master volume"><output id="prMasterVolumeValue">100%</output>
+                    </label>
+                </div>
                 <span class="pr-sep"></span>
 				<span class="pr-sep"></span>
-                <button id="prPlayBtn" class="pr-t-btn" type="button" title="Play">▶</button>
-                <button id="prStopBtn" class="pr-t-btn" type="button" title="Stop">⏹</button>
-                <button id="prLoopBtn" class="pr-t-btn active" type="button" title="Loop">LOOP</button>
-                <button id="prModeBtn" class="pr-t-btn" type="button" title="Track (all layers) / Solo (current)">Track</button>
+                <button id="prMixerBtn" class="pr-t-btn" type="button" title="Project mixer" aria-label="Project mixer"><span class="material-icon" aria-hidden="true">tune</span></button>
+                <button id="prMixBtn" class="pr-t-btn active" type="button" aria-pressed="true" title="Hear the arrangement behind this pattern (respects channel mute)">MIX</button>
+                <button id="prHomeBtn" class="pr-t-btn" type="button" aria-label="To start" title="To start"><span class="material-icon" aria-hidden="true">skip_previous</span></button>
+                <button id="prPlayBtn" class="pr-t-btn" type="button" title="Play / pause" aria-label="Play / pause"><span class="material-icon" aria-hidden="true">play_arrow</span></button>
+                <button aria-label="Stop" id="prStopBtn" class="pr-t-btn" type="button" title="Stop"><span class="material-icon" aria-hidden="true">stop</span></button>
+                <button id="prEndBtn" class="pr-t-btn" type="button" aria-label="To end" title="To end"><span class="material-icon" aria-hidden="true">skip_next</span></button>
+                <button aria-label="Loop" id="prLoopBtn" class="pr-t-btn active" type="button" title="Loop"><span class="material-icon" aria-hidden="true">repeat</span></button>
                 <span class="pr-sep"></span>
+                <label class="pr-num" title="Alt temporarily bypasses snap"><span>Snap</span>
+                    <select id="prSnap"><option value="grid">Grid</option><option value="third">⅓ step</option><option value="free">Free</option></select>
+                </label>
                 <span class="pr-dur-label">Dur:</span>
                 <div class="pr-dur-group" id="prDurGroup"></div>
                 <span class="pr-sep"></span>
-                <button id="prClearBtn" class="btn btn-ghost" type="button" title="Clear current layer">🗑 Clear</button>
+                <button id="prClearBtn" class="btn btn-ghost" type="button" title="Clear current pattern"><span class="material-icon" aria-hidden="true">delete</span> Clear</button>
             </div>
-            <div class="pr-canvas-wrap"><canvas id="prCanvas"></canvas></div>
+            <section id="prCommentPane" class="pr-comment" hidden>
+                <label for="prCommentText">Notes</label>
+                <textarea id="prCommentText" rows="6" maxlength="4000" placeholder="Write a cue for this section…"></textarea>
+                <p>Shown on the pattern’s clips in the arrangement. Not played or exported to MIDI.</p>
+            </section>
+            <div class="pr-canvas-wrap"><canvas id="prCanvas" tabindex="0" aria-label="Piano roll. Click the left note strip to audition; click the ruler to position playback or paste."></canvas></div>
+            <div id="prKeyboardHost"></div>
+            <div id="prEditStatus" class="pr-edit-status" role="status">Ctrl/Cmd+C, X, V · Click the ruler to position playback or paste</div>
             <div class="pr-scrollbar hidden" id="prScrollBar">
                 <input id="prScrollInput" type="range" min="0" max="1000" value="0" step="1">
             </div>
@@ -114,15 +132,13 @@ export function mountPianoRoll(rootEl, opts = {}) {
     const $ = (s) => rootEl.querySelector(s);
     const canvas     = $('#prCanvas');
     const wrap       = canvas.parentElement;
-    const layerBar   = $('#prLayerBar');
+    const instrumentBtn = $('#prInstrumentBtn');
+    const patternSelect = $('#prPatternSelect');
     const playBtn    = $('#prPlayBtn');
     const stopBtn    = $('#prStopBtn');
+    const mixBtn     = $('#prMixBtn');
     const loopBtn    = $('#prLoopBtn');
-    const modeBtn    = $('#prModeBtn');
     const durGroup   = $('#prDurGroup');
-    const bpmInput   = $('#prBpm');
-    const barsInput  = $('#prBars');
-    const stepsInput = $('#prSteps');
     const clearBtn   = $('#prClearBtn');
     const scrollBar  = $('#prScrollBar');
     const scrollInput= $('#prScrollInput');
@@ -132,12 +148,9 @@ export function mountPianoRoll(rootEl, opts = {}) {
     // State
     // ------------------------------------------------------------------
     const state = {
-        activeLayerIdx: 1,
-        activePatternId: null,
+        channel: null,
+        visible: false,
         durMult: 1,
-        stepsPerBar: 16,
-        barsPerLoop: 4,
-        playMode: 'track',      // 'track' | 'solo'
         loopEnabled: true,
         tool: 'pencil',          // 'cross' | 'pencil'
         zoom: 1,                // 1 = fit, до 4
@@ -147,38 +160,80 @@ export function mountPianoRoll(rootEl, opts = {}) {
         drag: null,
 		rect: null,      // {x0, y0, x1, y1, add: boolean}
         playing: false,
+        loading: false,
+        pasteCursor: null,
+        cursorTick: 0,
+        mixEnabled: true,
+        placementId: null,
+        anchorTick: 0,
+        clock: null,
     };
     let dpr = Math.max(1, window.devicePixelRatio || 1);
     let dirty = true;
+    let audioFollower=null,audioOrigin=0,audioEnd=Infinity;
     let rafId = 0;
     let hotReloadTimer = null;
+    let reloadPending = false;
+    let playbackRequest = 0;
+    let seekingUntil = 0;
+    let clipboard = null;
+    let manualKeyboard = null;
+    let takeChanged = false;
+    let recordTick = 0, recordLastLocal = null;
+    const heldRecordings = new Set();
 
-    const getSeq     = () => (typeof getSequence === 'function' ? getSequence() : null);
-    const getChannel = () => LAYER_DEFS[state.activeLayerIdx].channel;
-    const getLayer   = () => LAYER_DEFS[state.activeLayerIdx];
+    const getSeq = () => getSequence?.();
+    const getChannel = () => state.channel;
+    const getChannelInfo = () => getSeq()?.channels.find(c => c.channel === getChannel());
+    const isComment = () => getChannelInfo()?.kind === 'comment';
+    const getPattern = () => getChannelPattern?.(getChannel()) ?? null;
+    let ghostEnabled=false,ghostLayer={channel:null,notes:[]};
+    let ghostAnalysis=null,ghostImages=[];
+    const updateGhost=()=>{
+        ghostAnalysis?.abort();ghostImages=[];canvas.dataset.ghostSpectrum='0';
+        ghostLayer=ghostEnabled?ghostNotesBelow(getSeq(),getPattern(),state):{channel:null,notes:[]};
+        if(ghostEnabled&&!ghostLayer.channel)ghostEnabled=false;
+        const button=$('#prGhost');button.classList.toggle('active',ghostEnabled);button.setAttribute('aria-pressed',String(ghostEnabled));
+        button.title=ghostLayer.message??'Show notes from the channel immediately below. Visual only; MIX controls playback separately.';
+        canvas.dataset.ghostChannel=ghostEnabled&&ghostLayer.channel?String(ghostLayer.channel.channel):'';
+        canvas.dataset.ghostNotes=String(ghostEnabled?ghostLayer.notes.length:0);dirty=true;
+        if(ghostEnabled&&ghostLayer.audio?.length){
+            const controller=new AbortController();ghostAnalysis=controller;const sequence=getSeq(),layer=ghostLayer;
+            buildGhostSpectrogram(sequence,layer,{signal:controller.signal}).then(images=>{
+                if(controller.signal.aborted)return;ghostImages=images;canvas.dataset.ghostSpectrum=String(images.length);
+                layer.message=`Ghost: ${layer.channel.name||'WAV'} · pitch spectrogram · harmonics are not separate notes · visual only (MIX independent).`;
+                button.title=layer.message;if($('#prEditStatus').textContent.includes('calculating pitch spectrogram'))$('#prEditStatus').textContent=layer.message;dirty=true;
+            }).catch(error=>{if(!controller.signal.aborted){layer.message=`Ghost spectrogram: ${error.message}`;button.title=layer.message;$('#prEditStatus').textContent=layer.message;}});
+        }
+
+    };
+    $('#prGhost').addEventListener('click',()=>{ghostEnabled=!ghostEnabled;updateGhost();$('#prEditStatus').textContent=ghostLayer.message??'Ghost off';});
     const getTimeDiv = () => getSeq()?.timeDivision || 480;
-    const stepTicks  = () => Math.max(1, Math.round(getTimeDiv() / 4));
-    const durTicks   = () => Math.max(1, stepTicks() * state.durMult);
-    const totalSteps = () => state.stepsPerBar * state.barsPerLoop;
-    const loopTicks  = () => totalSteps() * stepTicks();
-
-    const getPattern = () => {
-        const seq = getSeq();
-        if (!seq) return null;
-        const id = state.activePatternId ?? getActivePatternId?.() ?? seq.patterns?.[0]?.id;
-        return seq.patterns?.find(p => p.id === id) || seq.patterns?.[0] || null;
+    const snapQuantum = (altKey = false) => {
+        const mode = altKey ? 'free' : $('#prSnap').value;
+        return mode === 'grid' ? stepTicks() : mode === 'third' ? stepTicks() / 3 : 1;
     };
-
-    const syncPatternLength = () => {
-        const seq = getSeq();
-        if (!seq) return;
-        for (const p of (seq.patterns || [])) p.lengthTicks = loopTicks();
+    const snapDelta = (delta, altKey) => {
+        const quantum = snapQuantum(altKey);
+        return Math.round(Math.round(delta / quantum) * quantum);
     };
+    const stepTicks = () => Math.max(1, Math.round(getTimeDiv() / 4));
+    const stepsPerBar = () => getSeq()?.stepsPerBar || 16;
+    const loopTicks = () => Math.max(1, getPattern()?.lengthTicks ?? getTimeDiv() * 4);
+    const totalSteps = () => Math.ceil(loopTicks() / stepTicks());
+    const durTicks = () => Math.max(1, Math.round(getTimeDiv() * state.durMult / 4));
 
-    // ------------------------------------------------------------------
-    // Geometry
-    // ------------------------------------------------------------------
-    const layer   = () => getLayer();
+    const layer = () => {
+        const channel = getChannelInfo();
+        const isDrum = !!channel?.isDrum;
+        let pitchMin = isDrum ? 27 : 0;
+        let pitchMax = isDrum ? 87 : 127;
+        if (isDrum) for (const note of [...(getPattern()?.notes ?? []),...(ghostEnabled?ghostLayer.notes:[])]) {
+            pitchMin = Math.min(pitchMin, note.key);
+            pitchMax = Math.max(pitchMax, note.key);
+        }
+        return { isDrum, pitchMin, pitchMax, color: channel?.color || '#4ec9b0' };
+    };
     const pitches = () => {
         const a = [];
         for (let p = layer().pitchMax; p >= layer().pitchMin; p--) a.push(p);
@@ -192,7 +247,7 @@ export function mountPianoRoll(rootEl, opts = {}) {
     const baseCellW = () => {
         const avail = wrap.clientWidth - LABEL_W;
         const n = totalSteps();
-        return n > 0 ? Math.max(1, avail / n) : 40;
+        return n > 0 ? Math.max(MIN_CELL_W, avail / n) : 40;
     };
     const cellW = () => baseCellW() * state.zoom;
     const maxScrollX = () => {
@@ -204,7 +259,6 @@ export function mountPianoRoll(rootEl, opts = {}) {
         state.scrollX = Math.max(0, Math.min(state.scrollX, maxScrollX()));
     };
 
-    const tickToX = (tick) => LABEL_W + tick / stepTicks() * cellW() - state.scrollX;
     const xToStep = (x)     => Math.floor((x - LABEL_W + state.scrollX) / cellW());
     const stepToX = (s)     => LABEL_W + s * cellW() - state.scrollX;
 
@@ -239,6 +293,8 @@ export function mountPianoRoll(rootEl, opts = {}) {
 
     const updateScrollbar = () => {
         const visible = maxScrollX() > 0.5;
+        const width=Math.max(1,wrap.clientWidth-LABEL_W),track=Math.max(1,wrap.clientWidth-24);
+        scrollInput.style.setProperty('--scroll-grip',`${Math.min(track,Math.max(80,track*width/(width+maxScrollX())))}px`);
         scrollBar.classList.toggle('hidden', !visible);
         if (visible) {
             const max = maxScrollX();
@@ -255,10 +311,13 @@ export function mountPianoRoll(rootEl, opts = {}) {
         clampScroll();
         clampScrollY();
 
+        automationEditor.syncViewport();
         const ps = pitches();
         const cw = cellW();
         const ts = totalSteps();
-        const spb = state.stepsPerBar;
+        const spb = stepsPerBar();
+        const firstStep = Math.max(0, xToStep(LABEL_W));
+        const lastStep = Math.min(ts, xToStep(w) + 1);
 
         // Zebra cell backgrounds
         ctx.save();
@@ -266,18 +325,24 @@ export function mountPianoRoll(rootEl, opts = {}) {
         ctx.rect(LABEL_W, HEADER_H, w - LABEL_W, h - HEADER_H);
         ctx.clip();
 
+        const spectrumMode=ghostEnabled&&ghostImages.length>0;
+        canvas.dataset.ghostGridHidden=String(spectrumMode);
+        if(spectrumMode){
+            ctx.fillStyle='#090a0d';
+            ctx.fillRect(LABEL_W,HEADER_H,w-LABEL_W,h-HEADER_H);
+        }else{
         for (let row = 0; row < ps.length; row++) {
             const p = ps[row];
             const y = rowToY(row);
             if (y + ROW_H < HEADER_H || y > h) continue;
             const isBlack = !layer().isDrum && BLACK_KEYS.has(p % 12);
 
-            for (let s = 0; s < ts; s++) {
+            for (let s = firstStep; s < lastStep; s++) {
                 const barIdx = Math.floor(s / spb);
                 const x = stepToX(s);
                 if (x + cw < LABEL_W || x > w) continue;
-                const shadeBase = isBlack ? 9 : 14;
-                const boost = (barIdx % 2 === 0) ? 0 : 8;
+                const shadeBase = isBlack ? 10 : 16;
+                const boost = (barIdx % 2 ? 11 : 0) + (Math.floor(s / 4) % 2 ? 5 : 0);
                 const v = shadeBase + boost;
                 ctx.fillStyle = `hsl(240, 5%, ${v}%)`;
                 ctx.fillRect(x, y, cw, ROW_H);
@@ -286,10 +351,10 @@ export function mountPianoRoll(rootEl, opts = {}) {
 
         // Grid lines
         ctx.lineWidth = 1;
-        for (let s = 0; s <= ts; s++) {
+        for (let s = firstStep; s <= lastStep; s++) {
             const x = Math.round(stepToX(s)) + 0.5;
             if (x < LABEL_W || x > w) continue;
-            ctx.strokeStyle = (s % spb === 0) ? 'rgba(180,180,200,0.45)' : 'rgba(0,0,0,0.9)';
+            ctx.strokeStyle = s % spb === 0 ? '#7b7b8e' : s % 4 === 0 ? '#494954' : '#202025';
             ctx.lineWidth   = (s % spb === 0) ? 1.5 : 1;
             ctx.beginPath();
             ctx.moveTo(x, HEADER_H);
@@ -308,10 +373,29 @@ export function mountPianoRoll(rootEl, opts = {}) {
             ctx.stroke();
         }
 
+        } // Normal grid is hidden only while a WAV spectrum is displayed.
+
+        if(spectrumMode){
+            ctx.save();ctx.globalAlpha=.9;ctx.imageSmoothingEnabled=false;
+            const top=ps[0],bottom=ps[ps.length-1];
+            for(const {image,startTick,endTick} of ghostImages){const x=stepToX(startTick/stepTicks()),right=stepToX(endTick/stepTicks());ctx.drawImage(image,0,127-top,image.width,top-bottom+1,x,rowToY(0),right-x,(top-bottom+1)*ROW_H);}
+            ctx.restore();
+        }
+        // Reference notes are drawn first, never hit-tested, selected or exported.
+        if(ghostEnabled){
+            ctx.save();ctx.globalAlpha=.22;ctx.fillStyle=ghostLayer.channel?.color||'#a0b7da';ctx.strokeStyle='#cbd7ea';
+            for(const n of ghostLayer.notes){
+                const row=ps.indexOf(n.key);if(row<0)continue;
+                const x=stepToX(n.tick/stepTicks()),y=rowToY(row),nw=n.dur/stepTicks()*cw;
+                if(y+ROW_H<HEADER_H||y>h||x+nw<LABEL_W||x>w)continue;
+                ctx.fillRect(x+1,y+1,Math.max(1,nw-2),ROW_H-2);ctx.strokeRect(x+.5,y+.5,Math.max(1,nw-1),ROW_H-1);
+            }
+            ctx.restore();
+        }
         // Notes (только активный канал)
         const p = getPattern();
         const chn = getChannel();
-        const layerColor = getLayer().color;
+        const layerColor = layer().color;
         if (p?.notes) {
             for (const n of p.notes) {
                 if (n.track !== chn) continue;
@@ -319,58 +403,33 @@ export function mountPianoRoll(rootEl, opts = {}) {
                 if (row < 0) continue;
                 const x = stepToX(n.tick / stepTicks());
                 const y = rowToY(row);
-                const noteDurSteps = Math.max(1, Math.round(n.dur / stepTicks()));
+                const noteDurSteps = n.dur / stepTicks();
                 const nw = noteDurSteps * cw;
                 if (y + ROW_H < HEADER_H || y > h) continue;
                 if (x + nw < LABEL_W || x > w) continue;
                 const selected = state.selection.has(n);
                 ctx.fillStyle = selected ? '#e35b5b' : layerColor;   // красный
-                ctx.fillRect(x + 1, y + 1, nw - 2, ROW_H - 2);
+                ctx.globalAlpha=.75;
+                ctx.fillRect(x + 1, y + 1, Math.max(1, nw - 2), ROW_H - 2);
+                ctx.globalAlpha=1;
                 ctx.strokeStyle = selected ? '#fff' : 'rgba(0,0,0,0.55)';
                 ctx.lineWidth = 1;
                 ctx.strokeRect(x + 0.5, y + 0.5, nw - 1, ROW_H - 1);
             }
         }
 
-        // Playhead
-        const sequencer = getSequencer();
-        if (sequencer && !sequencer.paused && !sequencer.isFinished) {
-            const dur = sequencer.duration;
-            if (dur > 0) {
-                const pos = Math.max(0, Math.min(1, sequencer.currentTime / dur));
-                const totalW = cw * ts;
-                const phX = LABEL_W + pos * totalW - state.scrollX;
-                if (phX >= LABEL_W && phX <= w) {
-                    ctx.strokeStyle = '#ff4081';
-                    ctx.lineWidth = 2;
-                    ctx.beginPath();
-                    ctx.moveTo(phX, HEADER_H);
-                    ctx.lineTo(phX, h);
-                    ctx.stroke();
-                    // маленький треугольник сверху
-                    ctx.fillStyle = '#ff4081';
-                    ctx.beginPath();
-                    ctx.moveTo(phX - 5, HEADER_H);
-                    ctx.lineTo(phX + 5, HEADER_H);
-                    ctx.lineTo(phX, HEADER_H + 8);
-                    ctx.fill();
-                }
-            }
+        const phX = stepToX(state.cursorTick / stepTicks());
+        if (phX >= LABEL_W && phX <= w) {
+            ctx.strokeStyle = '#ff4081';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(phX, HEADER_H);
+            ctx.lineTo(phX, h);
+            ctx.stroke();
+
         }
-		// Selection rectangle
-        if (state.rect) {
-            const r = state.rect;
-            const x0 = Math.min(r.x0, r.x1), y0 = Math.min(r.y0, r.y1);
-            const w  = Math.abs(r.x1 - r.x0), h = Math.abs(r.y1 - r.y0);
-            ctx.strokeStyle = '#4a9eff';
-            ctx.lineWidth = 1;
-            ctx.setLineDash([4, 3]);
-            ctx.strokeRect(x0 + 0.5, y0 + 0.5, w, h);
-            ctx.setLineDash([]);
-            ctx.fillStyle = 'rgba(74,158,255,0.12)';
-            ctx.fillRect(x0, y0, w, h);
-        }
-		        // Selection rectangle (blue)
+
+                // Selection rectangle (blue)
         if (state.rect) {
             const r = state.rect;
             const x0 = Math.min(r.x0, r.x1), y0 = Math.min(r.y0, r.y1);
@@ -414,6 +473,7 @@ export function mountPianoRoll(rootEl, opts = {}) {
                 ctx.fillRect(0, y, LABEL_W - 1, ROW_H);
                 ctx.fillStyle = '#d8d8e0';
             }
+            if(labelPreview?.key===ps[row]){ctx.fillStyle='#294d69';ctx.fillRect(0,y,LABEL_W-1,ROW_H);ctx.fillStyle='#fff';}
             ctx.fillText(pitchLabel(ps[row]), 6, y + ROW_H / 2);
             ctx.strokeStyle = 'rgba(0,0,0,0.6)';
             ctx.beginPath();
@@ -432,7 +492,7 @@ export function mountPianoRoll(rootEl, opts = {}) {
         ctx.lineTo(w, HEADER_H - 0.5);
         ctx.stroke();
         ctx.font = 'bold 11px -apple-system, sans-serif';
-        for (let bar = 0; bar < state.barsPerLoop; bar++) {
+        for (let bar = Math.floor(firstStep / spb); bar * spb < lastStep; bar++) {
             const stepIdx = bar * spb;
             const x = stepToX(stepIdx);
             if (x + cw < LABEL_W || x > w) continue;
@@ -449,6 +509,28 @@ export function mountPianoRoll(rootEl, opts = {}) {
             ctx.lineTo(x + 0.5, HEADER_H);
             ctx.stroke();
         }
+        if (state.pasteCursor != null && Math.abs(state.pasteCursor - state.cursorTick) > stepTicks() / 2) {
+            const cursorX = stepToX(state.pasteCursor / stepTicks());
+            if (cursorX >= LABEL_W && cursorX <= w) {
+                ctx.fillStyle = '#ffcd70';
+                ctx.fillRect(cursorX, 0, 2, HEADER_H);
+            }
+        }
+        // Draw the playback marker over the ruler, in the same color as the grid playhead.
+        if (phX >= LABEL_W && phX <= w) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(LABEL_W, 0, w - LABEL_W, HEADER_H);
+            ctx.clip();
+            ctx.fillStyle = '#ff4081';
+            ctx.fillRect(phX - 1, 0, 2, HEADER_H);
+            ctx.beginPath();
+            ctx.moveTo(phX - 5, HEADER_H - 7);
+            ctx.lineTo(phX + 5, HEADER_H - 7);
+            ctx.lineTo(phX, HEADER_H);
+            ctx.fill();
+            ctx.restore();
+        }
         // угол
         ctx.fillStyle = '#0a0a10';
         ctx.fillRect(0, 0, LABEL_W, HEADER_H);
@@ -456,9 +538,42 @@ export function mountPianoRoll(rootEl, opts = {}) {
         ctx.strokeRect(0.5, 0.5, LABEL_W - 1, HEADER_H - 1);
     };
 
+    const recordingPosition = () => {
+        const transport = getSequencer();
+        if (!state.playing || state.loading || transport?.paused || !state.clock) return recordTick;
+        const local = Math.max(0, Math.min(loopTicks(), state.clock.toTicks(transport.currentTime)));
+        if (recordLastLocal === null) recordTick = local;
+        else {
+            const delta = local - recordLastLocal;
+            recordTick += delta >= 0 ? delta : state.loopEnabled ? loopTicks() + delta : 0;
+        }
+        recordLastLocal = local;
+        return recordTick;
+    };
     const frame = () => {
-        if (dirty) { dirty = false; draw(); }
-        else if (state.playing) draw();   // playhead анимируется
+        if (manualKeyboard?.armed && state.playing) {
+            const position = recordingPosition();
+            for (const recording of heldRecordings) recording.preview.dur = Math.max(1, Math.min(recording.pattern.lengthTicks-recording.preview.tick, position-recording.start));
+            if (heldRecordings.size) dirty = true;
+        }
+        const seq = getSequencer();
+        if (state.playing && !state.loading && seq?.isFinished) {
+            manualKeyboard?.flush();
+            state.cursorTick = loopTicks();
+            state.playing = false;
+            playBtn.classList.remove('active');
+            playBtn.firstElementChild.textContent = 'play_arrow';
+            dirty = true;
+        }
+        if (state.playing && !state.loading && !seq?.paused && state.clock && performance.now() >= seekingUntil) {
+            state.cursorTick = Math.max(0, Math.min(loopTicks(), state.clock.toTicks(seq.currentTime)));
+        }
+        audioFollower?.update(audioOrigin+(seq?.currentTime??0),state.visible&&state.playing&&!state.loading&&!seq?.paused&&!seq?.isFinished,audioEnd);
+        if (state.visible && (dirty || state.playing)) {
+            canvas.dataset.playheadTick = String(Math.round(state.cursorTick));
+            dirty = false;
+            draw();
+        }   // playhead анимируется
         rafId = requestAnimationFrame(frame);
     };
 
@@ -471,8 +586,8 @@ export function mountPianoRoll(rootEl, opts = {}) {
         const chn = getChannel();
         for (const n of p.notes) {
             if (n.track !== chn || n.key !== key) continue;
-            const startStep = Math.round(n.tick / stepTicks());
-            const endStep   = startStep + Math.max(1, Math.round(n.dur / stepTicks()));
+            const startStep = n.tick / stepTicks();
+            const endStep   = startStep + n.dur / stepTicks();
             if (step >= startStep && step < endStep) return { note: n, startStep, endStep };
         }
         return null;
@@ -483,7 +598,7 @@ export function mountPianoRoll(rootEl, opts = {}) {
         if (findNoteAt(step, key)) return null;
         const seq = getSeq();
         const p = getPattern();
-        if (!seq || !p) { onRequestNewSequence?.(); return null; }
+        if (!seq || !p) return null;
         const dur = Math.min(durTicks(), loopTicks() - step * stepTicks());
         if (dur <= 0) return null;
         p.notes = p.notes || [];
@@ -516,89 +631,135 @@ export function mountPianoRoll(rootEl, opts = {}) {
     // Hot reload (применяем изменения на лету)
     // ------------------------------------------------------------------
     const scheduleHotReload = () => {
-        syncPatternLength();
         dirty = true;
         if (hotReloadTimer) clearTimeout(hotReloadTimer);
         hotReloadTimer = setTimeout(() => {
-            if (state.playing) pushToSequencer(true).catch(err => log(`hot-reload failed: ${err}`, 'error'));
+            if (state.loading) reloadPending = true;
+            else if (state.playing) pushToSequencer(true);
         }, 200);
     };
 
     const pushToSequencer = async (keepPlaying = false) => {
+        manualKeyboard?.flush();
+        recordLastLocal = null;
         const seq = getSeq();
-        const sequencer = getSequencer?.();
-        if (!seq || !sequencer) return;
+        const pattern = getPattern();
+        if (isComment() || !seq || !pattern || !state.visible || rootEl.inert || state.loading) return;
+        const request = ++playbackRequest;
+        state.loading = playBtn.disabled = true;
         try {
-            await resumeAudio();
-
-            // --- сохраняем позицию для live editing ---
-            const wasPlaying = !sequencer.paused && !sequencer.isFinished;
-            const savedTime  = wasPlaying ? Math.max(0, sequencer.currentTime) : 0;
-
-            const activeChannel = state.playMode === 'solo' ? getChannel() : null;
-            const midi = writeMIDIFromSequence(seq, {
-                playMode: state.playMode,
-                activeChannel,
-                useAnchor: true,
-                stepsPerBar: state.stepsPerBar,
-                barsPerLoop: state.barsPerLoop,
-            });
-            await loadSong(midi, 'pattern');
-			
-			applyChannelMix(seq);
-			
+            const mix = state.mixEnabled;
+            const options = { liveMix: true };
+            const placement = seq.arrangement.find(p => p.id === state.placementId && p.patternId === pattern.id)
+                ?? seq.arrangement.filter(p => p.patternId === pattern.id).reduce((first, p) => !first || p.startTick < first.startTick ? p : first, null);
+            const soloAt = placement?.startTick ?? state.anchorTick;
+            let { startTick, midi } = mix ? writePatternMixMIDI(seq, pattern.id, { ...options, placementId: state.placementId, anchorTick: state.anchorTick })
+                : { startTick: soloAt, midi: pattern.notes.length ? writePatternMIDI(seq, pattern.id, soloAt, options) : null };
+            if (!midi && manualKeyboard?.armed) {
+                startTick = soloAt;
+                midi = writePatternMIDI(seq, pattern.id, soloAt, options);
+            }
+            if (!midi) {
+                if (state.playing) stop(false);
+                $('#prEditStatus').textContent = mix ? 'No notes in this part of the arrangement.' : 'No notes in this pattern.';
+                return;
+            }
+            await initSynth();
+            await prepareChipBank(seq);
+            const audioBuffers=mix?await prepareAudio(seq,getAudioContext()):new Map();
+            if (request !== playbackRequest) return;
+            const sequencer = getSequencer();
+            if (!await loadSong(midi, pattern.name, sequencer, () => request === playbackRequest && state.visible && !rootEl.inert)) return;
+            applyChannelMix(seq);
+            if (manualKeyboard?.visible) await prepareManualVoice(seq, getChannelInfo());
+            if (request !== playbackRequest) return;
             sequencer.loopCount = state.loopEnabled ? Infinity : 0;
+            const secondsPerTick = 60 / (seq.tempoAt(startTick) * seq.timeDivision);
+            const origin = seq.ticksToSeconds(startTick);
+            audioFollower?.stop();audioOrigin=origin;audioEnd=seq.ticksToSeconds(startTick+pattern.lengthTicks);
+            audioFollower=mix?createAudioFollower(getAudioContext(),getAudioOutput(),seq,audioBuffers):null;
+            state.clock = mix ? {
+                toSeconds: tick => seq.ticksToSeconds(startTick + tick) - origin,
+                toTicks: seconds => seq.secondsToTicks(origin + seconds) - startTick,
+            } : { toSeconds: tick => tick * secondsPerTick, toTicks: seconds => seconds / secondsPerTick };
 
             if (keepPlaying || state.playing) {
-                // возвращаем плейхед на то же место — нота зазвучит в следующем проходе
-                if (wasPlaying && savedTime > 0) {
-                    try { sequencer.currentTime = savedTime; } catch {}
-                }
+                if (state.cursorTick >= loopTicks()) state.cursorTick = 0;
+                if (state.cursorTick > 0) sequencer.currentTime = Math.min(sequencer.duration, state.clock.toSeconds(state.cursorTick));
+                seekingUntil = performance.now() + 100;
                 sequencer.play();
+                audioFollower?.update(audioOrigin+sequencer.currentTime,true,audioEnd);
                 state.playing = true;
                 playBtn.classList.add('active');
-                playBtn.textContent = '❚❚';
+                playBtn.firstElementChild.textContent = 'pause';
             }
         } catch (err) {
-            log(`pushToSequencer: ${err}`, 'error');
+            if (request === playbackRequest) { $('#prEditStatus').textContent = err.message; log(`Pattern play: ${err}`, 'error'); }
+        } finally {
+            if (request === playbackRequest) {
+                state.loading = playBtn.disabled = false;
+                if (reloadPending) { reloadPending = false; scheduleHotReload(); }
+            }
         }
     };
 
-    const play = async () => {
-        const seq = getSeq();
-        if (!seq) { onRequestNewSequence?.(); return; }
-        try {
-            await pushToSequencer(true);
-            if (!state.playing) {
-                // если pushToSequencer не запустил (пустой паттерн) — всё равно жмём play
-                getSequencer()?.play();
-                state.playing = true;
-                playBtn.classList.add('active');
-                playBtn.textContent = '❚❚';
-            }
-        } catch (err) {
-            log(`play: ${err}`, 'error');
-        }
-    };
+    const play = () => pushToSequencer(true);
 
-    const stop = () => {
+    const stop = (rewind = true) => {
+        audioFollower?.stop();
+        stopLabelPreview();
+        manualKeyboard?.flush();
+        recordLastLocal = null;
+        playbackRequest++;
+        if (rewind) state.cursorTick = 0;
+        state.loading = playBtn.disabled = false;
+        clearTimeout(hotReloadTimer);
+        reloadPending = false;
+        state.clock = null;
         const sequencer = getSequencer?.();
         if (sequencer) {
-            try { sequencer.pause(); sequencer.currentTime = 0; } catch {}
+            try { sequencer.pause(); if (rewind) sequencer.currentTime = 0; } catch {}
         }
         state.playing = false;
         playBtn.classList.remove('active');
-        playBtn.textContent = '▶';
+        playBtn.firstElementChild.textContent = 'play_arrow';
         dirty = true;
     };
 
     const togglePlay = async () => {
-        if (state.playing) {
-            stop();
+        if (state.playing || state.loading) {
+            stop(false);
         } else {
             await play();
         }
     };
+
+    const seekTick = (tick, reveal = false) => {
+        manualKeyboard?.flush();
+        recordLastLocal = null;
+        if (!getPattern()) return;
+        state.cursorTick = Math.max(0, Math.min(loopTicks(), Math.round(tick)));
+        const seq = getSequencer();
+        if (seq && state.playing && !state.loading && state.clock) {
+            seekingUntil = performance.now() + 100;
+            audioFollower?.stop();
+            seq.currentTime = Math.min(seq.duration, state.clock.toSeconds(state.cursorTick));
+        }
+        if (reveal) {
+            const x = stepToX(state.cursorTick / stepTicks());
+            if (x < LABEL_W || x > wrap.clientWidth) {
+                state.scrollX = state.cursorTick / stepTicks() * cellW();
+                clampScroll();
+                updateScrollbar();
+            }
+        }
+        dirty = true;
+    };
+    $('#prHomeBtn').addEventListener('click', () => seekTick(0, true));
+    $('#prEndBtn').addEventListener('click', () => {
+        if (state.playing || state.loading) stop(false);
+        seekTick(loopTicks(), true);
+    });
 
     // ------------------------------------------------------------------
     // Hit test
@@ -611,12 +772,12 @@ export function mountPianoRoll(rootEl, opts = {}) {
         const key = ps[row];
         const step = xToStep(mx);
         if (step < 0 || step >= totalSteps()) return null;
-        const found = findNoteAt(step, key);
+        const found = findNoteAt((mx - LABEL_W + state.scrollX) / cellW(), key);
         if (!found) return { key, step, note: null, row };
 
         // resize hit: правый край
         const endX = stepToX(found.endStep);
-        const rightEdge = endX - 4;
+        const rightEdge = endX - Math.min(4, (found.endStep - found.startStep) * cellW() / 3);
         const mode = mx >= rightEdge ? 'resize' : 'move';
         return { key, step, note: found.note, startStep: found.startStep, endStep: found.endStep, row, mode };
     };
@@ -637,11 +798,46 @@ export function mountPianoRoll(rootEl, opts = {}) {
         };
     };
 
+    let labelPreview=null;
+    const stopLabelPreview=()=>{if(labelPreview){labelPreview.ended=true;clearTimeout(labelPreview.timer);labelPreview.release?.();labelPreview=null;dirty=true;}};
+    const releaseLabelPreview=()=>{
+        const token=labelPreview;if(!token)return;token.pointerReleased=true;
+        if(token.release)token.timer=setTimeout(()=>{if(labelPreview===token)stopLabelPreview();},Math.max(0,140-(performance.now()-token.startedAt)));
+    };
+    const startLabelPreview=async(key,pointerId)=>{
+        stopLabelPreview();const sequence=getSeq(),channel=getChannelInfo();
+        if(!channel||isComment())return;
+        const token={key,pointerId,ended:false,release:null};labelPreview=token;dirty=true;
+        try{token.release=await startManualVoice(sequence,channel,key,100,()=>!token.ended&&state.visible&&getSeq()===sequence&&getChannelInfo()===channel);
+            if(token.ended)token.release?.();
+            else{token.startedAt=performance.now();if(token.pointerReleased)releaseLabelPreview();}
+        }catch(error){if(!token.ended)$('#prEditStatus').textContent=`Note preview: ${error.message}`;if(labelPreview===token)stopLabelPreview();}
+    };
     const onPointerDown = (e) => {
         const rect = canvas.getBoundingClientRect();
         const mx = e.clientX - rect.left;
         const my = e.clientY - rect.top;
-        if (mx < LABEL_W || my < HEADER_H) return;
+        if (mx < LABEL_W) {
+            if(e.button===0&&my>=HEADER_H&&state.visible&&!rootEl.inert){
+                const key=pitches()[yToRow(my)];if(key!==undefined){e.preventDefault();canvas.focus({preventScroll:true});canvas.setPointerCapture(e.pointerId);startLabelPreview(key,e.pointerId);}
+            }
+            return;
+        }
+        canvas.focus({ preventScroll: true });
+        if (my < HEADER_H) {
+            if (e.button === 0) {
+                e.preventDefault();
+                const step = xToStep(mx);
+                if (step < totalSteps()) {
+                    state.pasteCursor = Math.min(loopTicks(), step * stepTicks());
+                    seekTick(state.pasteCursor);
+                    $('#prEditStatus').textContent = `Position: bar ${Math.floor(step / stepsPerBar()) + 1}, step ${step % stepsPerBar() + 1}`;
+                    dirty = true;
+                }
+            }
+            return;
+        }
+        if (e.button === 0) state.pasteCursor = null;
 
         const hit = hitTestNote(mx, my);
 
@@ -717,6 +913,11 @@ export function mountPianoRoll(rootEl, opts = {}) {
         const mx = e.clientX - rect.left;
         const my = e.clientY - rect.top;
 
+        if(labelPreview&&!labelPreview.pointerReleased){
+            if(mx>=0&&mx<LABEL_W&&my>=HEADER_H&&my<rect.height){const key=pitches()[yToRow(my)];if(key!==undefined&&key!==labelPreview.key)startLabelPreview(key,e.pointerId);}
+            else stopLabelPreview();
+            return;
+        }
         if (state.rect) {
             state.rect.x1 = clampX(mx);
             state.rect.y1 = clampY(my);
@@ -742,7 +943,7 @@ export function mountPianoRoll(rootEl, opts = {}) {
         if (d.mode === 'move' && d.orig) {
             const stepT = stepTicks();
             const L = layer();
-            const dxSteps = Math.round((mx - d.startX) / cellW());
+            const deltaTick = snapDelta((mx - d.startX) / cellW() * stepT, e.altKey);
             const dyPitch = -Math.round((my - d.startY) / ROW_H);
 
             let minTick = Infinity, maxEndTick = -Infinity, minKey = Infinity, maxKey = -Infinity;
@@ -752,14 +953,11 @@ export function mountPianoRoll(rootEl, opts = {}) {
                 minKey     = Math.min(minKey, o.key);
                 maxKey     = Math.max(maxKey, o.key);
             }
-            const ts = totalSteps();
-            const minStep = Math.floor(minTick / stepT);
-            const maxStep = Math.floor(maxEndTick / stepT);
-            const dxClamp = Math.max(-minStep, Math.min(ts - maxStep, dxSteps));
+            const dxClamp = Math.max(-minTick, Math.min(loopTicks() - maxEndTick, deltaTick));
             const dyClamp = Math.max(L.pitchMin - minKey, Math.min(L.pitchMax - maxKey, dyPitch));
 
             for (const o of d.orig) {
-                o.note.tick = o.tick + dxClamp * stepT;
+                o.note.tick = o.tick + dxClamp;
                 o.note.key  = o.key  + dyClamp;
             }
             d.moved = true;
@@ -769,10 +967,8 @@ export function mountPianoRoll(rootEl, opts = {}) {
 
         // Resize
         if (d.mode === 'resize') {
-            const step = xToStep(mx);
-            const startStep = Math.round(d.note.tick / stepTicks());
-            const newDurSteps = Math.max(1, Math.min(totalSteps() - startStep, step - startStep + 1));
-            d.note.dur = newDurSteps * stepTicks();
+            const delta = snapDelta((mx - d.startX) / cellW() * stepTicks(), e.altKey);
+            d.note.dur = Math.max(1, Math.min(loopTicks() - d.note.tick, d.origDur + delta));
             d.moved = true;
             dirty = true;
             return;
@@ -809,8 +1005,10 @@ export function mountPianoRoll(rootEl, opts = {}) {
     };
 
     const onPointerUp = () => {
+        releaseLabelPreview();
         if (state.rect) { finishRect(); return; }
         if (state.drag?.moved) scheduleHotReload();
+        if (state.drag) onEdit?.();
         state.drag = null;
     };
 
@@ -878,102 +1076,310 @@ export function mountPianoRoll(rootEl, opts = {}) {
     };
 
     // ------------------------------------------------------------------
-    // Layer bar
+    // Channel/pattern header and instrument picker
     // ------------------------------------------------------------------
-    const buildLayerBar = () => {
-        layerBar.innerHTML = '';
-        LAYER_DEFS.forEach((def, idx) => {
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'pr-layer-btn' + (idx === state.activeLayerIdx ? ' active' : '');
-            btn.style.background = def.color;
-            btn.dataset.idx = idx;
-            btn.textContent = def.name;
-            let pressTimer = null, longPressed = false;
-            btn.addEventListener('pointerdown', () => {
-                longPressed = false;
-                pressTimer = setTimeout(() => { longPressed = true; openPresetPicker(idx); }, 500);
-            });
-            const clear = () => { if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; } };
-            btn.addEventListener('pointerup', () => { clear(); if (!longPressed) selectLayer(idx); });
-            btn.addEventListener('pointerleave', clear);
-            btn.addEventListener('pointercancel', clear);
-            btn.addEventListener('contextmenu', (e) => { e.preventDefault(); openPresetPicker(idx); });
-            layerBar.appendChild(btn);
-        });
+    const refreshChannelMute = () => {
+        const channel = getChannelInfo();
+        const indicator = $('#prChannelMute');
+        indicator.hidden = !channel || channel.kind === 'comment';
+        const status = channel?.muted ? 'MUTE' : 'ON';
+        indicator.dataset.state = channel?.muted ? 'muted' : 'on';
+        if (indicator.textContent !== status) indicator.textContent = status;
     };
-    const refreshLayerBar = () => {
-        [...layerBar.children].forEach((b, i) => b.classList.toggle('active', i === state.activeLayerIdx));
+    const automationEditor = mountAutomationEditor({ host: wrap, button: $('#prEffects'), getPattern, onWheel,
+        getViewport: () => ({labelWidth:LABEL_W,headerHeight:HEADER_H,rowHeight:ROW_H,scrollY:state.scrollY,
+            stepTicks:stepTicks(),stepWidth:cellW(),scrollX:state.scrollX,timeDivision:getTimeDiv(),ticksPerBar:getSeq()?.ticksPerBar??1920}),
+        onCommit: () => { dirty = true; scheduleHotReload(); onEdit?.(); },
+    });
+    manualKeyboard = mountManualKeyboard({
+        host: $('#prKeyboardHost'), button: $('#prKeyboard'),
+        getContext: () => ({ enabled: state.visible && !rootEl.inert && !isComment() && !!getPattern(),
+            identity: getPattern(), sequence: getSeq(), channel: getChannelInfo() }),
+        startVoice: (context, key, velocity, isCurrent) => startManualVoice(context.sequence, context.channel, key, velocity, isCurrent),
+        onStart: (key, armed, velocity) => {
+            if (!armed || !state.playing || state.loading || getSequencer()?.paused) return null;
+            const sequence = getSeq(), pattern = getPattern(), start = recordingPosition();
+            const tick = Math.max(0, Math.min(pattern.lengthTicks-1, Math.round((start % pattern.lengthTicks) / snapQuantum()) * snapQuantum()));
+            const preview = sequence.addNote(pattern.id, { track: getChannel(), key, tick: Math.round(tick), dur: 1, vel: velocity });
+            const recording = { sequence, pattern, start, preview, quantum: snapQuantum(), velocity };
+            heldRecordings.add(recording); takeChanged = dirty = true;
+            const row = layer().pitchMax - key;
+            const y = rowToY(row);
+            if (y < HEADER_H || y >= wrap.clientHeight - ROW_H) {
+                state.scrollY = Math.max(0, row * ROW_H - wrap.clientHeight / 2);
+                clampScrollY();
+            }
+            return recording;
+        },
+        onEnd: (key, recording) => {
+            heldRecordings.delete(recording);
+            const end = recordingPosition();
+            const { sequence, pattern, preview } = recording;
+            pattern.notes = pattern.notes.filter(n => n !== preview);
+            for (const segment of recordedSegments(recording.start, end, pattern.lengthTicks, recording.quantum)) {
+                sequence.addNote(pattern.id, { ...segment, key, track: pattern.channel, vel: recording.velocity });
+            }
+            dirty = true;
+            $('#prEditStatus').textContent = 'Recorded notes · Stop or turn REC off to finish the take (one Undo).';
+        },
+        onFlush: () => {
+            silenceManualVoices();
+            if (takeChanged) { takeChanged = false; onEdit?.(); scheduleHotReload(); }
+        },
+        onRecordChange: armed => {
+            recordLastLocal = null;
+            $('#prEditStatus').textContent = armed ? 'REC armed · Start playback, then play the keyboard. Existing notes are kept.' : 'REC off · Keyboard is for audition only.';
+        },
+        onWarm: () => prepareManualVoice(getSeq(), getChannelInfo()),
+        onError: error => { $('#prEditStatus').textContent = error.message; },
+    });
+    const refreshHeader = () => {
+        updateGhost();
+        manualKeyboard.refresh();
+        automationEditor.refresh();
+        const channel = getChannelInfo();
+        const pattern = getPattern();
+        const channelName = $('#prChannelName');
+        channelName.textContent = channel ? channel.name || `Ch ${channel.channel + 1}` : 'Piano Roll';
+        channelName.title = channel ? `${channelName.textContent}\n${instrumentTooltip(channel, getInstrumentLabel(channel))}` : '';
+        instrumentBtn.textContent = channel ? `Instrument: ${getInstrumentLabel(channel)}` : 'Instrument…';
+        instrumentBtn.title = channel ? instrumentTooltip(channel, getInstrumentLabel(channel)) : '';
+        const comment = isComment();
+        $('#prChipSynth').hidden = comment || channel?.source !== 'chiptune';
+        refreshChannelMute();
+        instrumentBtn.hidden = comment;
+        instrumentBtn.disabled = !channel;
+        rootEl.querySelector('.pr-shell').classList.toggle('is-comment', comment);
+        $('#prCommentPane').hidden = !comment;
+        wrap.hidden = comment;
+        const notes = $('#prCommentText');
+        notes.disabled = !pattern;
+        if (notes.value !== (pattern?.comment ?? '')) notes.value = pattern?.comment ?? '';
+        $('#prBarsField').hidden = !pattern;
+        $('#prPatternBars').value = pattern ? String(Math.ceil(pattern.lengthTicks / getSeq().ticksPerBar)) : '';
+        const patterns = getSeq()?.patterns.filter(p => p.channel === state.channel) ?? [];
+        $('#prPatternField').hidden = !patterns.length;
+        $('#prNewPattern').disabled = !channel;
+        $('#prDeletePattern').disabled = !pattern;
+        $('#prAudioEffects').hidden = comment;
+        $('#prEffects').hidden = comment;
+        $('#prGhost').hidden=comment;
+        $('#prGhost').disabled=!pattern;
+        $('#prGenerate').hidden = comment;
+        $('#prGenerate').disabled = !pattern;
+        $('#prDrumSequencer').hidden = comment || !channel?.isDrum;
+        $('#prDrumSequencer').disabled = !pattern;
+        $('#prFixNotes').hidden = comment || !!channel?.isDrum;
+        $('#prFixNotes').disabled = !pattern;
+        const options=patternOptions(patterns);
+        patternSelect.replaceChildren(...options.map(p => new Option(p.label, p.id)));
+        for(const option of patternSelect.options){const definition=patterns.find(p=>p.id===option.value),uses=getSeq().arrangement.filter(c=>c.patternId===option.value).length;option.title=`${definition.name} · ${definition.notes.length} notes · ${uses} placements · ID ${definition.id}`;}
+        if (pattern) patternSelect.value = pattern.id;
+        patternSelect.title = patternSelect.selectedOptions[0]?.title ?? '';
+        patternSelect.style.maxWidth='250px';
     };
-    const selectLayer = (idx) => {
-        state.activeLayerIdx = idx;
+    const resetViewport = () => {
         state.selection.clear();
+        state.drag = null;
+        state.rect = null;
         state.scrollX = 0;
-        refreshLayerBar();
+        state.pasteCursor = null;
+        if (!state.playing) state.cursorTick = 0;
+        const keys = getPattern()?.notes.map(n => n.key).sort((a, b) => a - b) ?? [];
+        const middle = keys[Math.floor(keys.length / 2)] ?? (layer().isDrum ? 45 : 60);
+        state.scrollY = Math.max(0, (layer().pitchMax - middle) * ROW_H - wrap.clientHeight / 2);
+        clampScrollY();
         updateScrollbar();
         dirty = true;
     };
-
-    // ------------------------------------------------------------------
-    // Preset picker
-    // ------------------------------------------------------------------
-    let pickerEl = null;
-    const openPresetPicker = (idx) => {
+    $('#prNewPattern').addEventListener('click', () => {
         const seq = getSeq();
-        if (!seq) return;
-        const def = LAYER_DEFS[idx];
-        const ch = seq.channels?.find(c => c.channel === def.channel);
-        if (!ch) return;
-
-        if (!pickerEl) {
-            pickerEl = document.createElement('div');
-            pickerEl.className = 'pr-picker-overlay hidden';
-            pickerEl.innerHTML = `
-                <div class="pr-picker-box">
-                    <div class="pr-picker-title" id="prPickerTitle"></div>
-                    <div class="pr-picker-list" id="prPickerList"></div>
-                    <button class="btn btn-primary pr-picker-close" id="prPickerClose" type="button">Cancel</button>
-                </div>
-            `;
-            document.body.appendChild(pickerEl);
-            pickerEl.addEventListener('click', (e) => { if (e.target === pickerEl) pickerEl.classList.add('hidden'); });
-            pickerEl.querySelector('#prPickerClose').addEventListener('click', () => pickerEl.classList.add('hidden'));
+        if (!seq || !getChannelInfo()) return;
+        stop();
+        const pattern = seq.createChannelPattern(state.channel);
+        onPatternSelect?.(state.channel, pattern.id);
+        refreshHeader(); resetViewport(); onEdit?.();
+    });
+    $('#prDeletePattern').addEventListener('click', async () => {
+        const seq = getSeq(), pattern = getPattern();
+        if (!pattern || !await confirmAction('Delete pattern', `Delete ${pattern.name} and all its clips?`) || getSeq() !== seq || getPattern() !== pattern) return;
+        stop();
+        seq.removePattern(pattern.id);
+        onPatternSelect?.(state.channel, seq.getChannelPattern(state.channel)?.id);
+        refreshHeader(); resetViewport(); onEdit?.();
+    });
+    const generationDefaults = { melodic: {}, drums: {} };
+    $('#prGenerate').addEventListener('click', async () => {
+        const seq = getSeq(), pattern = getPattern(), channel = getChannelInfo();
+        if (!pattern || !channel || isComment()) return;
+        stop(false);
+        const reference=ghostNotesBelow(seq,pattern,state);
+        const kind = channel.isDrum ? 'drums' : 'melodic';
+        const choice = await chooseGeneratedNotes({ isDrum: channel.isDrum, hasNotes: pattern.notes.length > 0,
+            localContext:{...melodyHarmonySources(seq,pattern,state),lengthTicks:pattern.lengthTicks,ticksPerBar:seq.ticksPerBar,sourceNotes:pattern.notes.map(({key,tick,dur,vel})=>({key,tick,dur,vel}))},
+            spectrum:reference.audio?.length?{lengthTicks:pattern.lengthTicks,msToTicks:ms=>seq.secondsToTicks(seq.ticksToSeconds(reference.origin)+ms/1000)-reference.origin,load:(signal,options={})=>buildGhostSpectrogram(seq,reference,{signal,...options})}:null,
+            defaults: generationDefaults[kind],preview:{timeDivision:seq.timeDivision,bpm:seq.tempo,
+                prepare:()=>prepareManualVoice(seq,channel),
+                startVoice:(key,vel,isCurrent)=>startManualVoice(seq,channel,key,vel,isCurrent),
+                silence:silenceManualVoices} });
+        if (!choice || getSeq() !== seq || getPattern() !== pattern || getChannelInfo() !== channel) return;
+        generationDefaults[kind] = choice;
+        const transpose=choice.source==='library'&&choice.pitch==='transpose'&&!channel.isDrum?((choice.tonic-choice.phrase.tonic+18)%12)-6:0;
+        const notes = ['local','spectrum'].includes(choice.source)?choice.notes:choice.source==='library' ? phrasePatternNotes(choice.phrase,{lengthTicks:pattern.lengthTicks,timeDivision:seq.timeDivision,transpose}) : generatePatternNotes({ ...choice, isDrum: channel.isDrum,
+            lengthTicks: pattern.lengthTicks, ticksPerBar: seq.ticksPerBar, stepsPerBar: seq.stepsPerBar });
+        if (!notes.length) return;
+        if (choice.replace) pattern.notes = [];
+        const added = withoutNoteConflicts(notes, pattern.notes)
+            .map(note => seq.addNote(pattern.id, { ...note, track: channel.channel }));
+        if (added.length) {
+            resetViewport();
+            state.selection = new Set(added);
+            scheduleHotReload(); onEdit?.();
         }
-        pickerEl.querySelector('#prPickerTitle').textContent = `${def.name}: instrument`;
-        const list = pickerEl.querySelector('#prPickerList');
-        list.innerHTML = '';
-        def.presets.forEach(p => {
-            const item = document.createElement('button');
-            item.type = 'button';
-            item.className = 'pr-picker-item' + (ch.program === p.program ? ' active' : '');
-            item.textContent = `${p.name} (${p.program})`;
-            item.addEventListener('click', () => {
-                ch.program = p.program;
-                pickerEl.classList.add('hidden');
+        $('#prEditStatus').textContent = added.length ? `Generated ${added.length} notes in ${pattern.name}` : 'No new notes: the generated notes overlap existing notes.';
+    });
+    $('#prDrumSequencer').addEventListener('click',async()=>{
+        const sequence=getSeq(),pattern=getPattern(),channel=getChannelInfo();
+        if(!pattern||!channel?.isDrum)return;
+        stop(false);
+        const result=await openDrumSequencer({sequence,pattern,channel,
+            onAudition:(patch,key,vel,isCurrent)=>startManualVoice(sequence,{...channel,...patch},key,vel,isCurrent),
+            onSilence:silenceManualVoices});
+        if(!result||getSeq()!==sequence||getPattern()!==pattern||getChannelInfo()!==channel)return;
+        if(result.replace)pattern.notes=[];
+        pattern.lengthTicks=result.replace?result.lengthTicks:Math.max(pattern.lengthTicks,result.lengthTicks);
+        Object.assign(channel,result.patch);
+        const added=withoutNoteConflicts(result.notes,pattern.notes).map(n=>sequence.addNote(pattern.id,{...n,track:channel.channel}));
+        refreshHeader();resetViewport();state.selection=new Set(added);
+        scheduleHotReload();onInstrumentChange?.();onEdit?.();
+        $('#prEditStatus').textContent=`Drum sequencer: sent ${added.length} notes · Undo to restore`;
+    });
+    $('#prFixNotes').addEventListener('click', async () => {
+        const seq = getSeq(), pattern = getPattern(), channel = getChannelInfo();
+        if (!pattern?.notes.length || !channel || channel.isDrum || isComment()) {
+            $('#prEditStatus').textContent = 'No melodic notes to fix.';
+            return;
+        }
+        const notes = pattern.notes.filter(n => n.track === channel.channel);
+        const selected = new Set(notes.filter(n => state.selection.has(n)));
+        const result = await choosePitchFix({ notes, selected, beat: seq.timeDivision });
+        if (!result || !result.changes.size || getSeq() !== seq || getPattern() !== pattern) return;
+        for (const [note, pitch] of result.changes) note.key = pitch;
+        state.selection = new Set(result.changes.keys());
+        dirty = true;
+        scheduleHotReload(); onEdit?.();
+        $('#prEditStatus').textContent = `Fixed ${result.changes.size} note pitch(es) · Undo to restore`;
+    });
+    const barsInput = $('#prPatternBars');
+    barsInput.addEventListener('keydown', event => {
+        if (event.key === 'Enter') { event.preventDefault(); barsInput.blur(); }
+    });
+    barsInput.addEventListener('change', () => {
+        const seq = getSeq(), pattern = getPattern();
+        if (!pattern) return;
+        const status = $('#prEditStatus');
+        try {
+            if (!seq.resizePattern(pattern.id, barsInput.valueAsNumber)) return;
+            const position = Math.min(state.cursorTick, loopTicks());
+            state.cursorTick = position;
+            updateScrollbar(); scheduleHotReload(); onEdit?.();
+            status.textContent = `${pattern.name} · ${barsInput.value} bar(s)`;
+        } catch (error) {
+            barsInput.value = String(Math.ceil(pattern.lengthTicks / seq.ticksPerBar));
+            status.textContent = error.message;
+        }
+    });
+    $('#prCommentText').addEventListener('input', event => {
+        const pattern = getPattern();
+        if (pattern && isComment()) pattern.comment = event.target.value;
+    });
+    $('#prCommentText').addEventListener('change', () => onEdit?.());
+    patternSelect.addEventListener('change', () => {
+        stop();
+        onPatternSelect?.(state.channel, patternSelect.value);
+        refreshHeader();
+        resetViewport();
+    });
+
+    $('#prChipSynth').addEventListener('click', () => {
+        const sequence=getSeq(),channel=getChannelInfo();if(!channel||channel.source!=='chiptune')return;
+        stop(false);
+        openChipSynth({sequence,channel,onApply: patch=>{
+            if(getSeq()!==sequence||!sequence.channels.includes(channel))return;
+            Object.assign(channel,patch);refreshHeader();onInstrumentChange?.();onEdit?.();
+        }});
+    });
+    let pickerEl = null;
+    instrumentBtn.addEventListener('click', () => {
+        const channel = getChannelInfo();
+        if (!channel) return;
+        pickerEl?.remove();
+        const dialog = document.createElement('dialog');
+        pickerEl = dialog;
+        dialog.className = 'arr-dialog-box pr-instrument-dialog';
+        dialog.innerHTML = `
+            <form method="dialog">
+                <h2 class="arr-dialog-title">Channel instrument</h2>
+                <div class="arr-dialog-body" data-instrument-fields></div>
+                <div class="arr-dialog-footer">
+                    <button class="btn" value="cancel">Cancel</button>
+                    <button class="btn btn-primary" value="apply">Apply</button>
+                </div>
+            </form>`;
+        const readInstrument = mountInstrumentFields(dialog.querySelector('[data-instrument-fields]'), channel);
+        dialog.addEventListener('close', () => {
+            const patch = readInstrument();
+            if (dialog.returnValue === 'apply' && patch && getChannelInfo() === channel) {
+                const typeChanged = channel.isDrum !== patch.isDrum;
+                Object.assign(channel, patch);
+                refreshHeader();
+                if (typeChanged) resetViewport();
+                onInstrumentChange?.();
+                onEdit?.();
                 scheduleHotReload();
-            });
-            list.appendChild(item);
+            }
+            dialog.remove();
+            if (pickerEl === dialog) pickerEl = null;
         });
-        pickerEl.classList.remove('hidden');
-    };
+        document.body.appendChild(dialog);
+        dialog.showModal();
+    });
 
     // ------------------------------------------------------------------
     // Dur buttons
     // ------------------------------------------------------------------
     const buildDurButtons = () => {
-        durGroup.innerHTML = '';
-        DUR_BUTTONS.forEach(d => {
+        durGroup.replaceChildren();
+        const extra = document.createElement('select');
+        extra.id = 'prNoteDuration';
+        extra.setAttribute('aria-label', 'Note duration');
+        extra.title='Set duration of selected notes (right edge), or duration for new notes';
+        const lengths = [['1/64', .25], ['1/32', .5], ['1/16 triplet', 2/3], ['1/16', 1], ['Dotted 1/16', 1.5],
+            ['1/8 triplet', 4/3], ['1/8', 2], ['Dotted 1/8', 3], ['1/4 triplet', 8/3], ['1/4', 4],
+            ['Dotted 1/4', 6], ['1/2', 8], ['Dotted 1/2', 12], ['Whole', 16], ['Dotted whole', 24]];
+        extra.replaceChildren(...lengths.map(([label, length]) => new Option(label, length)));
+        durGroup.append(extra);
+        const setDuration = (length,applyToSelection=true) => {
+            state.durMult = length;
+            extra.value = String(length);
+            durGroup.querySelectorAll('button').forEach(x => x.classList.toggle('active', Number(x.dataset.mult) === length));
+            const pattern=getPattern();
+            if(applyToSelection&&pattern&&state.selection.size){
+                const changed=setSelectedNoteDuration(pattern.notes,state.selection,durTicks(),pattern.lengthTicks);
+                if(changed){scheduleHotReload();onEdit?.();}
+                $('#prEditStatus').textContent=`Duration preset: ${changed} selected note(s) resized · clipped at pattern end / next note of the same pitch · Undo to restore`;
+            }
+
+        };
+        extra.addEventListener('change', () => setDuration(Number(extra.value)));
+        DUR_BUTTONS.filter(d => d.mult !== 1).forEach(d => {
             const b = document.createElement('button');
-            b.type = 'button';
-            b.className = 'pr-dur-btn' + (d.mult === state.durMult ? ' active' : '');
-            b.dataset.mult = d.mult;
-            b.textContent = d.label;
-            b.addEventListener('click', () => {
-                state.durMult = d.mult;
-                [...durGroup.children].forEach(x => x.classList.toggle('active', Number(x.dataset.mult) === state.durMult));
-            });
-            durGroup.appendChild(b);
+            b.type = 'button'; b.className = 'pr-dur-btn'; b.dataset.mult = d.mult; b.textContent = d.label;
+            b.title = `Duration: ${d.mult} sixteenth-note steps · applies to selected notes, or new notes if none selected`;
+            b.addEventListener('click', () => setDuration(d.mult));
+            durGroup.append(b);
         });
+        setDuration(state.durMult,false);
     };
 
     // ------------------------------------------------------------------
@@ -981,42 +1387,24 @@ export function mountPianoRoll(rootEl, opts = {}) {
     // ------------------------------------------------------------------
 
     playBtn?.addEventListener('click', togglePlay);
-    stopBtn?.addEventListener('click', stop);
+    $('#prAudioEffects').addEventListener('click', () => onAudioEffects?.());
+    $('#prMixerBtn').addEventListener('click', () => onMixer?.());
+    mixBtn.addEventListener('click', () => {
+        state.mixEnabled = !state.mixEnabled;
+        mixBtn.classList.toggle('active', state.mixEnabled);
+        mixBtn.setAttribute('aria-pressed', String(state.mixEnabled));
+        const resume = state.playing || state.loading;
+        if (resume) {
+            stop(false);
+            play();
+        }
+    });
+    stopBtn?.addEventListener('click', () => stop());
     loopBtn?.addEventListener('click', () => {
         state.loopEnabled = !state.loopEnabled;
         loopBtn.classList.toggle('active', state.loopEnabled);
         const sequencer = getSequencer?.();
         if (sequencer) sequencer.loopCount = state.loopEnabled ? Infinity : 0;
-    });
-    modeBtn?.addEventListener('click', () => {
-        state.playMode = state.playMode === 'track' ? 'solo' : 'track';
-        modeBtn.textContent = state.playMode === 'track' ? 'Track' : 'Solo';
-        modeBtn.classList.toggle('active', state.playMode === 'solo');
-        if (state.playing) scheduleHotReload();
-    });
-    bpmInput?.addEventListener('change', () => {
-        const seq = getSeq();
-        if (!seq) return;
-        const bpm = Math.max(40, Math.min(200, Number(bpmInput.value) || 120));
-        bpmInput.value = String(bpm);
-        seq.tempo = bpm;
-        scheduleHotReload();
-    });
-    barsInput?.addEventListener('change', () => {
-        state.barsPerLoop = Math.max(1, Math.min(32, Number(barsInput.value) || 4));
-        barsInput.value = String(state.barsPerLoop);
-        syncPatternLength();
-        state.scrollX = 0;
-        updateScrollbar();
-        scheduleHotReload();
-    });
-    stepsInput?.addEventListener('change', () => {
-        state.stepsPerBar = Math.max(1, Math.min(16, Number(stepsInput.value) || 4));
-        stepsInput.value = String(state.stepsPerBar);
-        syncPatternLength();
-        state.scrollX = 0;
-        updateScrollbar();
-        scheduleHotReload();
     });
     clearBtn?.addEventListener('click', () => {
         const p = getPattern();
@@ -1025,6 +1413,7 @@ export function mountPianoRoll(rootEl, opts = {}) {
         p.notes = p.notes.filter(n => n.track !== chn);
         state.selection.clear();
         scheduleHotReload();
+        onEdit?.();
     });
     scrollInput?.addEventListener('input', () => {
         const max = maxScrollX();
@@ -1035,6 +1424,9 @@ export function mountPianoRoll(rootEl, opts = {}) {
     canvas.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel',stopLabelPreview);
+    window.addEventListener('blur',stopLabelPreview);
+    document.addEventListener('visibilitychange',stopLabelPreview);
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('wheel', onWheel, { passive: false });
 
@@ -1042,84 +1434,60 @@ export function mountPianoRoll(rootEl, opts = {}) {
     ro.observe(wrap);
     window.addEventListener('resize', resizeCanvas);
 
-    // подписываемся на stop извне (sequencer сам закончился)
-    const seqRef = getSequencer?.();
-    if (seqRef?.eventHandler) {
-        seqRef.eventHandler.addEvent('songEnded', 'ui', () => {
-            state.playing = false;
-            playBtn?.classList.remove('active');
-            if (playBtn) playBtn.textContent = '▶';
-        });
-    }
-
-    // ------------------------------------------------------------------
-    // Init
-    // ------------------------------------------------------------------
-	    // ------------------------------------------------------------------
-    // Keyboard: arrows / CTRL+A / DEL / CTRL+C / CTRL+V
-    // ------------------------------------------------------------------
-    const isTypingTarget = (el) => el && ['INPUT','TEXTAREA','SELECT'].includes(el.tagName);
-
-    document.addEventListener('keydown', (e) => {
-        if (isTypingTarget(document.activeElement)) return;
+    // Menu actions and keyboard shortcuts share the same note clipboard.
+    const editNotes = (action) => {
+        if (isComment() || !state.visible || rootEl.inert || pickerEl?.open) return false;
         const p = getPattern();
-        if (!p) return;
-        const chn = getChannel();
-
-        // CTRL+A — выделить всё в слое
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
-            e.preventDefault();
-            state.selection.clear();
-            for (const n of p.notes) if (n.track === chn) state.selection.add(n);
+        if (!p) return false;
+        const message = (text) => { $('#prEditStatus').textContent = text; };
+        const selected = [...state.selection];
+        if (action === 'all') {
+            state.selection = new Set(p.notes.filter(n => n.track === getChannel()));
             dirty = true;
-            return;
-        }
-
-        // CTRL+X — cut
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'x' && state.selection.size) {
-            e.preventDefault();
-            window.__prClipboard = Array.from(state.selection).map(n => ({ ...n }));
-            p.notes = p.notes.filter(n => !state.selection.has(n));
-            const count = state.selection.size;
-            state.selection.clear();
-            scheduleHotReload();
-            dirty = true;
-            log(`Cut ${count} notes`);
-            return;
-        }
-
-        // CTRL+C — copy
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && state.selection.size) {
-            e.preventDefault();
-            window.__prClipboard = Array.from(state.selection).map(n => ({ ...n }));
-            log(`Copied ${state.selection.size} notes`);
-            return;
-        }
-
-        // CTRL+V — paste at EXACT positions, select the pasted notes
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v' && window.__prClipboard?.length) {
-            e.preventDefault();
-            const pasted = [];
-            for (const n of window.__prClipboard) {
-                const copy = { ...n, track: chn };
-                p.notes.push(copy);
-                pasted.push(copy);
+        } else if (action === 'copy' || action === 'cut' || action === 'delete') {
+            if (!selected.length) { message('Select notes first'); return true; }
+            if (action !== 'delete') clipboard = copyNotes(selected, getTimeDiv());
+            if (action !== 'copy') {
+                p.notes = p.notes.filter(n => !state.selection.has(n));
+                state.selection.clear();
+                if (action === 'cut') state.pasteCursor = Math.min(...selected.map(n => n.tick));
+                scheduleHotReload();
+                onEdit?.();
             }
-            state.selection.clear();
-            for (const n of pasted) state.selection.add(n);
+            message(`${action === 'copy' ? 'Copied' : action === 'cut' ? 'Cut' : 'Deleted'} ${selected.length} note(s)`);
+        } else if (action === 'paste') {
+            if (!clipboard) { message('No copied notes'); return true; }
+            const placement = planPaste(clipboard, { step: stepTicks(), timeDivision: getTimeDiv(), length: loopTicks(),
+                cursor: state.pasteCursor, selection: selected, notes: p.notes });
+            if (!placement) { message('Not enough room. Choose an earlier position on the ruler or another pattern.'); return true; }
+            state.selection = new Set(placement.notes.map(n => getSeq().addNote(p.id, {
+                ...n, tick: placement.start + n.tick, track: getChannel(),
+            })));
+            state.pasteCursor = null;
+            const x = stepToX(placement.start / stepTicks());
+            if (x < LABEL_W || x >= wrap.clientWidth) {
+                state.scrollX = placement.start / stepTicks() * cellW() - cellW();
+                updateScrollbar();
+            }
+            const pasted = [...state.selection];
             scheduleHotReload();
-            dirty = true;
-            log(`Pasted ${pasted.length} notes (selected — move with arrows)`);
-            return;
+            onEdit?.();
+            message(`Pasted ${pasted.length} note(s)`);
         }
+        return true;
+    };
 
-        // DEL / Backspace — удалить
-        if ((e.key === 'Delete' || e.key === 'Backspace') && state.selection.size) {
-            e.preventDefault();
-            p.notes = p.notes.filter(n => !state.selection.has(n));
-            state.selection.clear();
-            scheduleHotReload();
-            dirty = true;
+    const shortcuts = { KeyA: 'all', KeyC: 'copy', KeyX: 'cut', KeyV: 'paste' };
+    document.addEventListener('keydown', (e) => {
+        const active = document.activeElement;
+        if (isComment() || !state.visible || rootEl.inert || pickerEl?.open || document.querySelector('dialog[open], .pr-picker-overlay:not(.hidden), .arr-dialog-overlay') ||
+            active?.closest('input, textarea, select, .automation-editor, [contenteditable="true"]')) return;
+        if(isTransportSpace(e)){e.preventDefault();togglePlay();return;}
+        const action = (e.ctrlKey || e.metaKey) && !e.altKey
+            ? shortcuts[e.code] ?? shortcuts[`Key${e.key.toUpperCase()}`]
+            : (e.key === 'Delete' || e.key === 'Backspace') && 'delete';
+        if (action) {
+            if (editNotes(action)) e.preventDefault();
             return;
         }
 
@@ -1132,87 +1500,17 @@ export function mountPianoRoll(rootEl, opts = {}) {
         const L = layer();
         for (const n of state.selection) {
             n.key  = Math.max(L.pitchMin, Math.min(L.pitchMax, n.key + dKey));
-            n.tick = Math.max(0, Math.min(loopTicks() - n.dur, n.tick + dStep * stepTicks()));
+            n.tick = Math.max(0, Math.min(loopTicks() - n.dur, n.tick + Math.round(dStep * snapQuantum(e.altKey))));
         }
         scheduleHotReload();
+        onEdit?.();
         dirty = true;
     });
 	
 	    // ------------------------------------------------------------------
-    // Mixer overlay (channel mute + volume) + master volume
+    // Master volume
     // ------------------------------------------------------------------
-    let mixerEl = null;
-    const openMixer = () => {
-        const seq = getSeq();
-        if (!seq) return;
-        if (!mixerEl) {
-            mixerEl = document.createElement('div');
-            mixerEl.className = 'pr-picker-overlay hidden';
-            mixerEl.innerHTML = `
-                <div class="pr-picker-box" style="width:min(480px,100%)">
-                    <div class="pr-picker-title">Mixer</div>
-                    <div class="pr-picker-list" id="prMixerList" style="padding:8px 12px"></div>
-                    <button class="btn btn-primary pr-picker-close" id="prMixerClose" type="button">Close</button>
-                </div>`;
-            document.body.appendChild(mixerEl);
-            mixerEl.addEventListener('click', e => { if (e.target === mixerEl) mixerEl.classList.add('hidden'); });
-            mixerEl.querySelector('#prMixerClose').addEventListener('click', () => mixerEl.classList.add('hidden'));
-        }
-        const list = mixerEl.querySelector('#prMixerList');
-        list.innerHTML = '';
-        LAYER_DEFS.forEach(def => {
-            const ch = seq.channels?.find(c => c.channel === def.channel);
-            if (!ch) return;
-            const row = document.createElement('div');
-            row.style.cssText = 'display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border)';
-
-            const dot = document.createElement('span');
-            dot.style.cssText = `width:12px;height:12px;border-radius:50%;background:${def.color};flex-shrink:0`;
-            row.appendChild(dot);
-
-            const name = document.createElement('span');
-            name.textContent = def.name;
-            name.style.cssText = 'flex:1;font-size:12px;font-weight:600';
-            row.appendChild(name);
-
-            const mute = document.createElement('button');
-            mute.type = 'button';
-            mute.textContent = ch.muted ? '◯' : '●';
-            mute.title = 'Mute';
-            mute.style.cssText = `background:${ch.muted?'transparent':'#1a7f37'};color:${ch.muted?'#666':'#fff'};border:1px solid ${ch.muted?'#666':'#1a7f37'};width:24px;height:24px;border-radius:50%;cursor:pointer;font-size:12px;line-height:1;padding:0`;
-            mute.addEventListener('click', () => {
-                ch.muted = !ch.muted;
-                mute.textContent = ch.muted ? '◯' : '●';
-                mute.style.cssText = `background:${ch.muted?'transparent':'#1a7f37'};color:${ch.muted?'#666':'#fff'};border:1px solid ${ch.muted?'#666':'#1a7f37'};width:24px;height:24px;border-radius:50%;cursor:pointer;font-size:12px;line-height:1;padding:0`;
-                applyChannelMix(getSeq());
-            });
-            row.appendChild(mute);
-
-            const slider = document.createElement('input');
-            slider.type = 'range';
-            slider.min = 0; slider.max = 100;
-            slider.value = String(ch.volume ?? 100);
-            slider.style.cssText = 'width:120px';
-            row.appendChild(slider);
-
-            const val = document.createElement('span');
-            val.textContent = String(ch.volume ?? 100);
-            val.style.cssText = 'font-family:var(--mono);font-size:11px;color:var(--text-mut);width:30px;text-align:right';
-            row.appendChild(val);
-
-            slider.addEventListener('input', () => {
-                ch.volume = Number(slider.value);
-                val.textContent = String(ch.volume);
-                applyChannelMix(getSeq());
-            });
-            list.appendChild(row);
-        });
-        mixerEl.classList.remove('hidden');
-    };
-
-    $('#prMasterVol')?.addEventListener('input', (e) => {
-        setMasterVolume(Number(e.target.value) / 100);
-    });
+    bindMasterVolume($('#prMasterVol'), $('#prMasterVolumeValue'));
 	
     $('#prBackBtn')?.addEventListener('click', () => {
         stop();
@@ -1220,13 +1518,9 @@ export function mountPianoRoll(rootEl, opts = {}) {
     });
 	
     resizeCanvas();
-    buildLayerBar();
+    refreshHeader();
     buildDurButtons();
-    if (bpmInput)   bpmInput.value   = String(getSeq()?.tempo || 120);
-    if (barsInput)  barsInput.value  = String(state.barsPerLoop);
-    if (stepsInput) stepsInput.value = String(state.stepsPerBar);
     loopBtn?.classList.toggle('active', state.loopEnabled);
-    syncPatternLength();
     frame();
 
     // ------------------------------------------------------------------
@@ -1234,60 +1528,33 @@ export function mountPianoRoll(rootEl, opts = {}) {
     // ------------------------------------------------------------------
     return {
 		root: rootEl,
-        openMixer: () => openMixer(),
-        setActivePattern(pid) {
-            const seq = getSeq();
-            if (!seq?.patterns?.find(p => p.id === pid)) return;
-            state.activePatternId = pid;
-            const pat = seq.patterns.find(p => p.id === pid);
-            if (pat?.channel !== undefined) {
-                const idx = LAYER_DEFS.findIndex(d => d.channel === pat.channel);
-                if (idx >= 0) state.activeLayerIdx = idx;
-            }
-            state.selection.clear();
-            state.scrollX = 0;
-            refreshLayerBar();
-            updateScrollbar();
-            dirty = true;
+        getChannel: () => state.channel,
+        setChannel(channel, placement) {
+            stopLabelPreview();
+            manualKeyboard?.flush();
+            recordLastLocal = null;
+            state.channel = channel;
+            state.placementId = placement?.id ?? null;
+            state.anchorTick = placement?.startTick ?? 0;
+            updateGhost();
+            const info=getChannelInfo();
+            $('#prEditStatus').textContent=info?.nsfSource ? 'NSF: editable notes on the grid. Fade automation controls volume; it does not replace notes.' : '';
+            if(ghostLayer.message)$('#prEditStatus').textContent=ghostLayer.message;
         },
+        refreshChannelMute,
+        refreshAudio: scheduleHotReload,
         refresh() {
-            state.selection.clear();
-            if (bpmInput) bpmInput.value = String(getSeq()?.tempo || 120);
-
-            // Автоподгонка количества баров под паттерн (для MIDI-импорта)
-            const p = getPattern();
-            if (p && p.lengthTicks > 0) {
-                const ticksPerBar = stepTicks() * state.stepsPerBar;
-                const bars = Math.ceil(p.lengthTicks / ticksPerBar);
-                state.barsPerLoop = Math.min(32, Math.max(4, bars));
-                state.scrollX = 0;
-            }
-            syncPatternLength();
-            updateScrollbar();
-            dirty = true;
+            refreshHeader();
+            resetViewport();
         },
-        getSelection: () => Array.from(state.selection),
-        deleteSelection() {
-            const p = getPattern();
-            if (!p?.notes) return;
-            p.notes = p.notes.filter(n => !state.selection.has(n));
-            state.selection.clear();
-            scheduleHotReload();
-        },
-        copySelection: () => Array.from(state.selection).map(n => ({ ...n })),
-        pasteNotes(clipboard, atTick = null) {
-            const p = getPattern();
-            if (!p || !clipboard?.length) return;
-            const minTick = Math.min(...clipboard.map(n => n.tick));
-            const offset = atTick ?? minTick;
-            clipboard.forEach(n => {
-                p.notes.push({ ...n, tick: n.tick - minTick + offset, track: getChannel() });
-            });
-            scheduleHotReload();
-        },
+        editNotes,
         play,
         stop,
         destroy() {
+            ghostAnalysis?.abort();
+            audioFollower?.stop();
+            manualKeyboard?.destroy();
+            automationEditor.destroy();
             cancelAnimationFrame(rafId);
             ro.disconnect();
             stop();
@@ -1295,27 +1562,14 @@ export function mountPianoRoll(rootEl, opts = {}) {
             canvas.removeEventListener('pointerdown', onPointerDown);
             window.removeEventListener('pointermove', onPointerMove);
             window.removeEventListener('pointerup', onPointerUp);
+            window.removeEventListener('pointercancel',stopLabelPreview);
+            window.removeEventListener('blur',stopLabelPreview);
+            document.removeEventListener('visibilitychange',stopLabelPreview);
+            stopLabelPreview();
             canvas.removeEventListener('wheel', onWheel);
             window.removeEventListener('resize', resizeCanvas);
             pickerEl?.remove();
         },
-		setGrid({ bars, steps }) {
-            if (bars)  { state.barsPerLoop  = Math.max(1, Math.min(32, bars)); }
-            if (steps) { state.stepsPerBar  = Math.max(1, Math.min(16, steps)); }
-            syncPatternLength();
-            state.scrollX = 0;
-            updateScrollbar();
-            dirty = true;
-        },
-		setLayer(idx) {
-            if (idx < 0 || idx >= LAYER_DEFS.length) return;
-            state.activeLayerIdx = idx;
-            state.selection.clear();
-            state.scrollX = 0;
-            refreshLayerBar();
-            updateScrollbar();
-            dirty = true;
-        },
-        setVisible(v) { /* no-op, visibility handled by CSS */ },
+        setVisible(v) { if (!v) {ghostAnalysis?.abort();stopLabelPreview();manualKeyboard?.flush();} state.visible = v; manualKeyboard?.refresh(); },
     };
 }
