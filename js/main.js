@@ -1,6 +1,8 @@
 import {deduplicatePatterns,deduplicatePlacements} from './editor/deduplicatePatterns.js';
 import {installAppSettings} from './ui/appSettings.js';
-import {packProject,unpackProject} from './editor/projectFile.js';
+import {importProject} from './editor/importProject.js';
+import {showProjectImportProgress,paintImportProgress} from './ui/projectImportProgress.js';
+import {packProject} from './editor/projectFile.js';
 import {getAudioAssetFile,installProjectAudio} from './core/audioTracks.js';
 import {installNumericInputs} from './ui/numericInputs.js';
 import {openPhraseLibrary} from './ui/phraseLibrary.js';
@@ -18,7 +20,7 @@ import { automationSummary } from './editor/automation.js';
 import { mountSoundFontLibrary } from './ui/soundFontLibrary.js';
 // js/main.js
 import { log, setStatus, wireGlobalErrorHandlers } from './core/log.js';
-import { initSynth, onAudioStatus, applyChannelVolume, getAudioContext, getSequencer, getPreviewSequencer, getOutputLevel, getMasterVolume, getSynth } from './core/synth.js';
+import { initSynth, onAudioStatus, applyChannelVolume, getAudioContext, getSequencer, getPreviewSequencer, getOutputLevel, getMasterVolume, getSynth, getInstalledSoundFont } from './core/synth.js';
 import { Playlist } from './playlist.js';
 import { mountMenubar } from './ui/menubar.js';
 import { mountPlayerOverlay } from './ui/playerOverlay.js';
@@ -161,12 +163,12 @@ function mountQuickTempo() {
     root.addEventListener('keydown', event => { if (event.key === 'Escape' && !panel.hidden) { close(); toggle.focus(); } });
 }
 
-function useSequence(sequence, name = null, { keepHistory = false } = {}) {
+function useSequence(sequence, name = null, { keepHistory = false, prepared = false } = {}) {
     pianoRoll?.stop();
     arrangerView?.stop();
-    const merged=deduplicatePatterns(sequence);
+    const merged=prepared?0:deduplicatePatterns(sequence);
     if(merged)log(`Merged ${merged} identical pattern definitions; placements preserved.`);
-    const stacked=deduplicatePlacements(sequence);
+    const stacked=prepared?0:deduplicatePlacements(sequence);
     if(stacked)log(`Removed ${stacked} exact stacked duplicate placements.`,'warn');
     currentSequence = sequence;
     currentSavedKey = null;
@@ -437,17 +439,24 @@ async function exportPortableProject(){
 const portableProjectInput=document.createElement('input');portableProjectInput.type='file';portableProjectInput.accept='.specca';portableProjectInput.hidden=true;document.body.append(portableProjectInput);
 portableProjectInput.addEventListener('change',async()=>{
     const file=portableProjectInput.files[0];portableProjectInput.value='';if(!file)return;
-    const previous=currentSequence;
+    const previous=currentSequence,progress=showProjectImportProgress(file);
+    const check=()=>{if(progress.signal.aborted)throw new DOMException('Import cancelled','AbortError');if(currentSequence!==previous)throw new Error('Project changed during import. Please retry.');};
     try{
-        const imported=await unpackProject(file);
-        if(currentSequence!==previous)return;
-        if(previous&&previous.toJSON(0)!==savedSnapshot){const action=await askUnsavedChanges('importing a project');if(action==='cancel'||currentSequence!==previous)return;if(action==='save'&&!await saveProjectToLocal())return;}
-        if(currentSequence!==previous)return;
-        await installProjectAudio(imported.sequence,imported.audio);
-        if(currentSequence!==previous)return;
-        useSequence(imported.sequence);savedSnapshot=null;syncHistory();
+        setStatus('Importing project…');await paintImportProgress();check();
+        const imported=await importProject(file,{signal:progress.signal,onProgress:progress.stage});check();
+        const stats={channels:imported.sequence.channels.length,patterns:imported.sequence.patterns.length,placements:imported.sequence.arrangement.length,notes:imported.sequence.patterns.reduce((sum,p)=>sum+p.notes.length,0),chipChannels:imported.sequence.channels.filter(c=>c.source==='chiptune').length,audioAssets:imported.audio.length,mergedPatterns:imported.mergedPatterns,removedPlacements:imported.removedPlacements};
+        const context=getAudioContext();let requestedSampleRate=null;try{requestedSampleRate=Number(localStorage.getItem('midi-player.sampleRate'))||null;}catch{}
+        const audioEnvironment={requestedSampleRate,actualSampleRate:context?.sampleRate??null,audioState:context?.state??null,baseLatency:context?.baseLatency??null,outputLatency:context?.outputLatency??null,soundFontBytes:getInstalledSoundFont()?.size??null};
+        progress.stage('confirm',{...stats,...audioEnvironment});await paintImportProgress();check();
+        if(previous&&previous.toJSON(0)!==savedSnapshot){const action=await askUnsavedChanges('importing a project');if(action==='cancel'){progress.close();setStatus('Project import cancelled.');return;}check();if(action==='save'&&!await saveProjectToLocal()){progress.close();return;}}
+        check();progress.stage('storage');await paintImportProgress();check();
+        await installProjectAudio(imported.sequence,imported.audio);check();
+        progress.stage('apply');await paintImportProgress();
+        useSequence(imported.sequence,null,{prepared:true});savedSnapshot=null;syncHistory();
+        progress.stage('render');await paintImportProgress();
+        progress.done(`${imported.sequence.name} · ${stats.patterns} patterns · ${stats.placements} placements · ${stats.notes} notes. Close to continue. If opening was slow, copy Details for diagnosis.`,stats);
         setStatus(`Imported: ${imported.sequence.name} · Save to keep in this browser. Use the original SoundFont for matching sound.`);
-    }catch(error){setStatus(`Project import failed: ${error.message}`);log(String(error),'error');}
+    }catch(error){if(error.name==='AbortError'){progress.close();setStatus('Project import cancelled.');return;}progress.done(error.message,{},true);setStatus(`Project import failed: ${error.message}`);log(String(error),'error');}
 });
 
 // ---------------- Menubar ----------------

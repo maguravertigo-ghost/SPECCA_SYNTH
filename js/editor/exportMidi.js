@@ -20,7 +20,7 @@ const marker = text => [0xff, 0x06, text.length, ...Array.from(text, c => c.char
 
 function writeSequence(sequence, clips, { loop = null, respectMute = false, liveMix = false, previewAt = null, tempoWindow = false, splitTracks = false, minimumEndTick = 0 } = {}) {
     const meta = [];
-    const parts = new Map();
+    const parts = new Map(),automationCache=new Map();
     const trackKey = lane => splitTracks ? lane : Math.floor(lane / 16);
     const active = new Set();
     const visual = new Set(sequence.channels.filter(c => (c.kind === 'comment' || c.kind === 'audio')).map(c => c.channel));
@@ -38,7 +38,8 @@ function writeSequence(sequence, clips, { loop = null, respectMute = false, live
         if (visual.has(pattern.channel)) continue;
         endTick = Math.max(endTick, startTick + pattern.lengthTicks);
         const lane = pattern.channel;
-        for (const event of pattern.automationEvents ?? automationEvents(pattern, sequence.timeDivision)) {
+        if(!automationCache.has(pattern))automationCache.set(pattern,pattern.automationEvents??automationEvents(pattern,sequence.timeDivision));
+        for (const event of automationCache.get(pattern)) {
             if (!Number.isInteger(lane) || lane < 0) continue;
             active.add(lane);
             const channelPan = sequence.channels.find(c => c.channel === lane)?.pan ?? 64;
@@ -186,9 +187,9 @@ export function writePatternMixMIDI(sequence, patternId, { placementId, anchorTi
 }
 
 export function writeArrangementMIDI(sequence, options) {
-    const clips = [];
+    const clips = [],patterns=new Map(sequence.patterns.map(p=>[p.id,p]));
     for (const placement of sequence.arrangement) {
-        const pattern = sequence.getPattern(placement.patternId);
+        const pattern = patterns.get(placement.patternId);
         if (pattern) clips.push({ pattern, startTick: placement.startTick });
     }
     return writeSequence(sequence, clips, { ...options, minimumEndTick: options?.liveMix ? Math.ceil(sequence.secondsToTicks(audioEnd(sequence))) : 0 });

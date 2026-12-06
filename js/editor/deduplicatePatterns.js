@@ -5,7 +5,10 @@ function canonical(value){
 }
 export function patternFingerprint(pattern){
     const {id,name,notes,...content}=pattern;
-    return JSON.stringify(canonical({...content,notes:notes.map(({id,...note})=>canonical(note)).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)))}));
+    // Serialize each note once, not twice for every sort comparison. Keep exact,
+    // canonical content (no lossy hashes) and order-independent note comparison.
+    const noteKeys=notes.map(({id,...note})=>JSON.stringify(canonical(note))).sort();
+    return JSON.stringify([canonical(content),noteKeys]);
 }
 export function deduplicatePatterns(sequence){
     const seen=new Map(),redirect=new Map(),kept=[];

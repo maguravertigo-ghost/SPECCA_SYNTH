@@ -1647,3 +1647,9 @@ body .log-box { -webkit-user-select:none; user-select:none; }
  .music-learning article h2 { font-size:22px; }
  .music-learning th,.music-learning td { padding:6px; font-size:12px; }
 }
+.project-import-progress { box-sizing:border-box; width:min(700px,calc(100vw - 24px)); max-height:calc(100dvh - 24px); overflow:auto; }
+.project-import-progress .arr-dialog-body { display:flex; flex-direction:column; gap:12px; }
+.project-import-progress p { margin:0; overflow-wrap:anywhere; font-size:13px; }
+.project-import-progress progress { width:100%; accent-color:var(--accent); }
+.project-import-progress textarea { box-sizing:border-box; width:100%; min-height:160px; padding:8px; margin:10px 0; background:var(--panel-2); color:var(--text); border:1px solid var(--border); border-radius:4px; font:12px var(--mono); }
+.project-import-progress summary { cursor:pointer; padding:6px 0; }

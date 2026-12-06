@@ -348,13 +348,13 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
         const header = rows.querySelector(`.arr-chan[data-channel="${channel}"]`);
         if (header) header.title = channelTooltip(channel);
     };
-    const channelTooltip = channel => {
+    const channelTooltip = (channel,catalog=getInstrumentCatalog()) => {
         const ch = getSeq()?.channels.find(c=>c.channel===channel);
         if (!ch) return '';
         const name = ch.name || `Ch ${channel + 1}`;
         if (ch.kind === 'audio') return `${name}\nWAV audio · click to edit start time, name and mix · right-click for options`;
         if (ch.kind === 'comment') return `${name}\nComment · Right-click for options`;
-        return `${name}\n${instrumentTooltip(ch, instrumentLabel(ch, getInstrumentCatalog()))}\nDraw: ${getChannelPattern?.(channel)?.name ?? 'New pattern'} · Right-click for options`;
+        return `${name}\n${instrumentTooltip(ch, instrumentLabel(ch, catalog))}\nDraw: ${getChannelPattern?.(channel)?.name ?? 'New pattern'} · Right-click for options`;
     };
 
     const renderRows = () => {
@@ -368,7 +368,7 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
             const pat = patterns.get(pl.patternId);
             if (pat) byChannel.get(pat.channel)?.push([pl, pat]);
         }
-        const thumbnails = new Map();
+        const thumbnails = new Map(),automationThumbnails=new Map();
         const patternPreview = (pat) => {
             if (thumbnails.has(pat.id)) return thumbnails.get(pat.id);
             if (!pat.notes.length) return '';
@@ -393,7 +393,7 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
             const muted = !!ch.muted;
             const comment = ch.kind === 'comment';
             html += `<div class="arr-row${comment ? ' arr-comment-row' : ''}" data-channel="${i}">`;
-            html += `  <div class="arr-chan" data-channel="${i}" style="width:${CHAN_W}px" role="button" tabindex="0" title="${escapeHtml(channelTooltip(i))}">`;
+            html += `  <div class="arr-chan" data-channel="${i}" style="width:${CHAN_W}px" role="button" tabindex="0" title="${escapeHtml(channelTooltip(i,catalog))}">`;
             if (!comment) html += `    <span class="arr-dot" data-channel="${i}"
                             style="background:${muted ? 'transparent' : '#1a7f37'};
                                    border-color:${muted ? '#666' : '#1a7f37'};"></span>`;
@@ -412,9 +412,10 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
                 const text = pat.comment?.trim() || '';
                 const label = comment && text ? `${pat.name} · ${text.replace(/\s+/g, ' ')}` : pat.name;
                 const handle = comment ? `<span class="arr-clip-resize" title="Drag to resize the comment pattern" aria-hidden="true"><i class="material-icon">swap_horiz</i></span>` : '';
-                const summary = comment ? [] : automationSummary([pat]);
+                if(!comment&&!automationThumbnails.has(pat.id)){const summary=automationSummary([pat]);automationThumbnails.set(pat.id,{summary,curves:summary.length?`<svg class="arr-automation-curves" viewBox="0 0 1000 22" preserveAspectRatio="none" aria-hidden="true">${automationPreview(pat)}</svg>`:''});}
+                const summary = comment ? [] : automationThumbnails.get(pat.id).summary;
                 const badges = summary.map(spec => `<span style="color:${spec.color}"${spec.active ? '' : ' class="is-bypassed"'}>${spec.name}${spec.active ? '' : ' off'}</span>`).join(' · ');
-                const curves = summary.length ? `<svg class="arr-automation-curves" viewBox="0 0 1000 22" preserveAspectRatio="none" aria-hidden="true">${automationPreview(pat)}</svg>` : '';
+                const curves = comment?'':automationThumbnails.get(pat.id).curves;
                 const automationHint = summary.length ? ' · Automation: ' + summary.map(s => s.name + (s.active ? '' : ' (bypassed)')).join(', ') : '';
                 const hint = comment ? `${pat.name} · ${text || 'Notes'}` : `${pat.name} · ${pat.notes.length} notes${automationHint}`;
                 html += `<div class="arr-clip${selected}${comment ? ' arr-comment-clip' : ''}" data-placement="${escapeHtml(pl.id)}"
