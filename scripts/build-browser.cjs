@@ -15,7 +15,11 @@ function replaceOnce(source, before, after) {
 
 async function buildBrowser() {
     await mkdir(join(root,'js/vendor/pdfjs'),{recursive:true});
-    for(const name of ['pdf.mjs','pdf.worker.mjs'])await copyFile(join(root,'node_modules/pdfjs-dist/build',name),join(root,'js/vendor/pdfjs',name.replace('.mjs','.js').replace('pdf.worker','pdf-worker')));
+    for(const name of ['pdf.mjs','pdf.worker.mjs']){
+        const source=await readFile(join(root,'node_modules/pdfjs-dist/build',name),'utf8');
+        // Upstream maps are not distributed with our renamed local browser assets.
+        await writeFile(join(root,'js/vendor/pdfjs',name.replace('.mjs','.js').replace('pdf.worker','pdf-worker')),source.replace(/^\/\/# sourceMappingURL=.*$/gm,'').trimEnd()+'\n');
+    }
     await copyFile(join(root,'node_modules/pdfjs-dist/LICENSE'),join(root,'js/vendor/pdfjs/LICENSE'));
     await build({
         absWorkingDir: root,

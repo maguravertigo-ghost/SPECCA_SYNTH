@@ -14,7 +14,7 @@ export function openReconstruction({onApply,bpm=98}={}){
  <label>Стерео / stereo<select data-stereo><option value="mid">Mid (L+R)/2</option><option value="left">Left</option><option value="right">Right</option><option value="side">Side (L−R)/2</option></select></label>
  <button class="btn" data-analyze>Спектр / Analyze section</button>
  <button class="btn" data-save-session>Сохранить черновик / Save draft JSON</button><label>Открыть черновик / Open draft JSON<input type="file" accept=".json" data-session></label><p>Перед закрытием сохраните черновик или MIDI. WAV в черновик не входит. / Save before closing; draft does not embed WAV.</p><label>2. Черновой MIDI / draft<input type="file" accept=".mid,.midi" data-midi></label>
- <label>Jam Jam tab PDF<input type="file" accept=".pdf" data-pdf></label>
+ <label>Jam Jam tab PDF<input type="file" accept=".pdf" data-pdf></label><p data-pdf-status role="status">PDF: ожидает файл / waiting for file</p>
  <p>PDF: только текстовая 6-струнная табулатура Jam, не скан/нотный стан. Ритм PDF приблизительный; строй EADGBE. / Jam text tabs only; rhythm is estimated.</p>
  <label>BPM (PDF / аккорды)<input type="number" min="20" max="300" value="${Math.max(20,Math.min(300,bpm))}" data-bpm></label>
  <label>Долей на такт / beats per bar<input type="number" min="1" max="12" value="4" data-beats></label>
@@ -59,7 +59,40 @@ export function openReconstruction({onApply,bpm=98}={}){
  const guard=fn=>async()=>{if(busy)return;for(const input of d.querySelectorAll('input[type=number]')){if(!input.checkValidity()||!Number.isFinite(input.valueAsNumber)){input.reportValidity();status('Проверьте числовые параметры / Check numeric inputs');return;}}busy=true;const token=++job;d.querySelectorAll('input,select,textarea,button:not([data-close]):not([data-stop])').forEach(e=>e.disabled=true);try{stop();await fn(()=>!closed&&token===job);}catch(e){stop();if(!closed)status(e.message);}finally{busy=false;if(!closed){d.querySelectorAll('input,select,textarea,button').forEach(e=>e.disabled=false);render();$('[data-apply]').disabled=applied;}}};
  $('[data-wav]').onchange=guard(async alive=>{const file=$('[data-wav]').files[0];$('[data-wav]').value='';if(!file)return;if(file.size>100*1024*1024)throw new Error('WAV max 100 MB');status('Decoding WAV…');const bytes=await file.arrayBuffer(),view=new DataView(bytes);if(bytes.byteLength<12||view.getUint32(0)!==0x52494646||view.getUint32(8)!==0x57415645)throw new Error('Choose RIFF WAV');const decoded=await(await audio()).decodeAudioData(bytes);if(!alive())return;if(decoded.duration>1800)throw new Error('WAV max 30 minutes');buffer=decoded;wavName=file.name;spectrum=null;status(wavName+' · '+buffer.duration.toFixed(2)+' s · '+buffer.numberOfChannels+' channels');});
  $('[data-midi]').onchange=guard(async alive=>{const file=$('[data-midi]').files[0];$('[data-midi]').value='';if(!file)return;if(file.size>20*1024*1024)throw new Error('MIDI max 20 MB');const seq=importMidi(await file.arrayBuffer());if(alive()){replace(midiCandidates(seq),file.name+' · original MIDI tempo map → seconds');status('MIDI loaded; offset aligns it to WAV.');}});
- $('[data-pdf]').onchange=guard(async alive=>{const file=$('[data-pdf]').files[0];$('[data-pdf]').value='';if(!file)return;if(file.size>20*1024*1024)throw new Error('PDF max 20 MB');status('Reading Jam tab PDF…');const pdfjs=await import('../vendor/pdfjs/pdf.js');pdfjs.GlobalWorkerOptions.workerSrc=new URL('../vendor/pdfjs/pdf-worker.js',import.meta.url).href;let doc;try{pdfTask=pdfjs.getDocument({data:await file.arrayBuffer(),isEvalSupported:false});doc=await pdfTask.promise;if(doc.numPages>30)throw new Error('PDF max 30 pages');const pages=[];for(let i=1;i<=doc.numPages;i++){if(!alive())return;const p=await doc.getPage(i),v=p.getViewport({scale:1}),text=await p.getTextContent();pages.push({width:v.width,items:text.items.filter(t=>t.str).map(t=>{const [x,y]=v.convertToViewportPoint(t.transform[4],t.transform[5]);return {text:t.str.trim(),x,y,width:t.width,height:t.height};})});}if(alive()){replace(tabCandidates(pages,{bpm:num('[data-bpm]'),beats:num('[data-beats]'),capo:num('[data-capo]')}),file.name+' · Jam tab / estimated 1/16 rhythm');status('PDF extracted. Compare capo, timing and duration manually.');}}finally{if(doc)await doc.destroy();else await pdfTask?.destroy();pdfTask=null;}});
+ $('[data-pdf]').onchange=guard(async alive=>{
+  const file=$('[data-pdf]').files[0];$('[data-pdf]').value='';if(!file)return;
+  const pdfStatus=message=>{if(alive()){$('[data-pdf-status]').textContent=message;status(message);}};
+  let doc,loading=null,pageCount=0,textCount=0,tabRows=0;
+  try{
+   if(file.size>20*1024*1024)throw new Error('PDF max 20 MB');
+   pdfStatus('PDF: загрузка локального обработчика / loading reader…');
+   const pdfjs=await import('../vendor/pdfjs/pdf.js');if(!alive())return;
+   pdfjs.GlobalWorkerOptions.workerSrc=new URL('../vendor/pdfjs/pdf-worker.js',import.meta.url).href;
+   pdfStatus('PDF: чтение файла / reading '+file.name+'…');
+   loading=pdfTask=pdfjs.getDocument({data:await file.arrayBuffer(),isEvalSupported:false});
+   loading.onPassword=()=>{loading.destroy().catch(()=>{});pdfStatus('PDF защищён паролем / Password-protected PDF: use an unprotected copy.');};
+   doc=await loading.promise;pageCount=doc.numPages;
+   if(pageCount>30)throw new Error('PDF max 30 pages');
+   const pages=[];
+   for(let i=1;i<=pageCount;i++){
+    if(!alive())return;pdfStatus('PDF: страница / page '+i+' / '+pageCount);
+    const p=await doc.getPage(i),v=p.getViewport({scale:1}),text=await p.getTextContent();
+    const items=text.items.filter(t=>t.str).map(t=>{const [x,y]=v.convertToViewportPoint(t.transform[4],t.transform[5]);return {text:t.str.trim(),x,y,width:t.width,height:t.height};});
+    textCount+=items.length;tabRows+=items.filter(t=>t.text==='e|').length;pages.push({width:v.width,items});
+   }
+   if(!alive())return;
+   if(!tabRows)throw new Error('Нет текстовой шестиструнной табулатуры. Поддерживается второй PDF с ладами e| B| G| D| A| E|, а не первый PDF с нотным станом/картинками. / No text guitar tabs; staff/image PDFs are not supported.');
+   const candidates=tabCandidates(pages,{bpm:num('[data-bpm]'),beats:num('[data-beats]'),capo:num('[data-capo]')});
+   replace(candidates,file.name+' · Jam tab / estimated 1/16 rhythm');
+   pdfStatus('PDF extracted / Извлечено: '+candidates.length+' notes · '+pageCount+' pages · '+tabRows+' tab rows. Compare capo, timing and duration manually.');
+  }catch(error){
+   const detail='PDF: '+file.name+' · '+pageCount+' pages / '+textCount+' text items / '+tabRows+' tab rows. '+error.message;
+   pdfStatus(detail+' · Текущий черновик сохранён / Existing draft preserved.');
+  }finally{
+   try{if(doc)await doc.destroy();else await loading?.destroy();}catch{}
+   if(pdfTask===loading)pdfTask=null;
+  }
+ });
  $('[data-build]').onclick=guard(async()=>{replace(chordCandidates($('[data-chords]').value,num('[data-bpm]'),num('[data-chordbeats]')),'Chord hypothesis');status('Chords built; no source melody was reconstructed.');});
  $('[data-analyze]').onclick=guard(async alive=>{const section=region(),{data,rate}=samples(section);status('Analyzing…');const result=await runWorker({samples:data,rate});if(alive()){spectrum={...result,start:section.start};status('Spectrum ready · relative −60…0 dB · '+$('[data-stereo]').value);}});
  $('[data-refine]').onclick=guard(async alive=>{const section=region();if(!notes.length)throw new Error('Load candidates first');const {data,rate}=samples(section),indices=[];const subset=notes.filter((n,i)=>{const t=n.start+num('[data-offset]');if(n.accepted&&t>=section.start&&t<section.start+section.length){indices.push(i);return true;}return false;});if(!subset.length)throw new Error('No accepted notes in section');const r=await runWorker({task:'refine',samples:data,rate,notes:subset,offset:num('[data-offset]')-section.start});if(alive()){save();indices.forEach((index,i)=>notes[index]=r.notes[i]);status('Attack proposal applied to draft only · Undo available. Pitch/duration unchanged.');}});
