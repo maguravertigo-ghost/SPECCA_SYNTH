@@ -15,12 +15,10 @@ function replaceOnce(source, before, after) {
 
 async function buildBrowser() {
     await mkdir(join(root,'js/vendor/pdfjs'),{recursive:true});
+    // Official legacy build supplies the browser compatibility layer in both realms.
     for(const name of ['pdf.mjs','pdf.worker.mjs']){
-        const source=await readFile(join(root,'node_modules/pdfjs-dist/build',name),'utf8');
-        // Upstream maps are not distributed with our renamed local browser assets.
-        await writeFile(join(root,'js/vendor/pdfjs',name.replace('.mjs','.js').replace('pdf.worker','pdf-worker')),('// Local compatibility helpers for browsers without newer Promise statics.\n'+
-            'const pdfPromiseCompat = {withResolvers(){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};},try(fn,...args){return new Promise(resolve=>resolve(fn(...args)));}};\n'+
-            source.replace(/Promise\.withResolvers\b/g,'pdfPromiseCompat.withResolvers').replace(/Promise\.try\b/g,'pdfPromiseCompat.try').replace(/^\/\/# sourceMappingURL=.*$/gm,'').trimEnd()+'\n'));
+        const source=await readFile(join(root,'node_modules/pdfjs-dist/legacy/build',name),'utf8');
+        await writeFile(join(root,'js/vendor/pdfjs',name.replace('.mjs','.js').replace('pdf.worker','pdf-worker')),source.replace(/^\/\/# sourceMappingURL=.*$/gm,'').replace(/^(\/\*+\/)[ \t]+$/gm,'$1').trimEnd()+'\n');
     }
     await copyFile(join(root,'node_modules/pdfjs-dist/LICENSE'),join(root,'js/vendor/pdfjs/LICENSE'));
     await build({
