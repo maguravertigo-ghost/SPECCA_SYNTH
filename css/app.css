@@ -1678,3 +1678,6 @@ body .log-box { -webkit-user-select:none; user-select:none; }
 .recon-table th { position:sticky; top:0; background:var(--panel); }
 @media(max-width:700px){ .recon-layout { grid-template-columns:minmax(0,1fr); grid-template-rows:35% minmax(0,1fr); } .reconstruction > header,.reconstruction > footer { padding:8px; } .reconstruction h2 { font-size:14px; } }
 .reconstruction canvas { position:sticky; top:0; z-index:2; }
+.reconstruction [data-evidence-info],.reconstruction [data-references-info] { user-select:text; }
+.reconstruction .recon-table td:last-child { min-width:170px; max-width:320px; overflow-wrap:anywhere; }
+.reconstruction .recon-table td select { min-width:110px; margin:2px 0; }
