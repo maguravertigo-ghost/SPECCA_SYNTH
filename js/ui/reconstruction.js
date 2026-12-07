@@ -1,3 +1,4 @@
+import {reconstructionWavFormat,decodedAudioBytes,attachWavReference} from '../editor/reconstructionWav.js';
 import {confirmAction} from './dialogs.js';
 import {RECON_ROLES,DRUM_CHOICES,noteColor,invalidateEvidence,validateReconSession,reconstructionSequence,assessCandidates} from '../editor/reconstructionSession.js';
 import {importMidi} from '../editor/importMidi.js';
@@ -10,7 +11,7 @@ export function openReconstruction({onApply,bpm=98}={}){
  <div class="recon-layout"><aside>
  <p>Сессия реконструкции: до 12 WAV-источников. Анализ выбранного стэма, прослушивание всех незаглушённых. / Analyze one stem; audition an enabled mix.</p>
  <label>1. WAV-стэм / stem (до 100 MB)<input type="file" accept=".wav,audio/wav" multiple data-wav></label>
- <label>Источник для анализа / Analysis reference<select data-reference></select></label>
+<textarea data-wav-status readonly rows="5" aria-label="WAV diagnostic">Шаг 1: загрузите WAV. После успешной загрузки выберите его в Analysis reference.</textarea><button class="btn" data-copy-wav>Копировать WAV-диагностику / Copy WAV details</button><p data-workflow role="status"></p><label>Источник для анализа / Analysis reference<select data-reference></select></label>
  <label>Роль / Role<select data-role>${RECON_ROLES.map(r=>`<option>${r}</option>`).join('')}</select></label>
  <label>Сдвиг WAV, s / WAV offset<input type="number" min="-3600" max="3600" step="0.01" value="0" data-ref-offset></label>
  <label>Уровень WAV, % / Reference level<input type="number" min="0" max="100" value="70" data-ref-volume></label>
@@ -55,20 +56,25 @@ export function openReconstruction({onApply,bpm=98}={}){
  const save=()=>{history.push(structuredClone(notes));if(history.length>20)history.shift();};
  function selected(){return notes.filter(n=>n.accepted).map(n=>({...n,start:n.start+num('[data-offset]')}));}
  function validate(){const ns=selected();if(!ns.length)throw new Error('Нет принятых нот / No accepted notes');if(ns.some(n=>!Number.isFinite(n.start)||n.start<0||!Number.isFinite(n.duration)||n.duration<=0||!Number.isInteger(n.key)||n.key<0||n.key>127))throw new Error('Проверьте время, сдвиг и высоты / Invalid notes or negative offset');return ns;}
+ function updateWorkflow(){
+  const loaded=!!buffer;
+  $('[data-analyze]').disabled=!loaded;$('[data-detect-drums]').disabled=!loaded;$('[data-refine]').disabled=!loaded||!notes.length;$('[data-assess]').disabled=!loaded||!spectrum||!notes.length;
+  $('[data-workflow]').textContent=!loaded?(reference()?'Шаг 1: выбранная ссылка без WAV — загрузите файл заново / Selected reference needs relinking.':'Шаг 1: WAV ещё не загружен. Проверьте диагностику выше / Load WAV first.'):!notes.length?'Шаг 2: WAV готов. Можно Analyze; для оценки высот загрузите MIDI/PDF или создайте кандидатов / WAV ready.':'Шаг 3: выберите участок → Analyze → Assess pitches. Refine меняет атаки; Listen сравнивает звук.';
+ }
  const reference=()=>references.find(r=>r.id===active);
  function invalidate(){notes=invalidateEvidence(notes);spectrum=null;}
  function chooseReference(id){stop();active=id;const r=reference();buffer=r?.buffer??null;wavName=r?.name??'';spectrum=null;
   if(!r){$('[data-role]').value='other';$('[data-ref-offset]').value=0;$('[data-ref-volume]').value=70;$('[data-ref-mute]').checked=false;$('[data-ref-solo]').checked=false;}
-  if(r){$('[data-role]').value=r.role;$('[data-ref-offset]').value=r.offset;$('[data-ref-volume]').value=r.volume;$('[data-ref-mute]').checked=r.muted;$('[data-ref-solo]').checked=r.solo;$('[data-stereo]').value=r.stereo;}renderReferences();draw();}
+  if(r){$('[data-role]').value=r.role;$('[data-ref-offset]').value=r.offset;$('[data-ref-volume]').value=r.volume;$('[data-ref-mute]').checked=r.muted;$('[data-ref-solo]').checked=r.solo;$('[data-stereo]').value=r.stereo;}renderReferences();updateWorkflow();draw();}
  function renderReferences(){const sel=$('[data-reference]');sel.replaceChildren();if(!references.length)sel.add(new Option('Нет источников / No references',''));
   for(const r of references)sel.add(new Option(`${r.buffer?'●':'⚠ RELOAD'} ${r.name} · ${r.role}${r.muted?' · MUTE':''}${r.solo?' · SOLO':''}`,r.id));sel.value=active??'';
   $('[data-references-info]').textContent=references.length+' sources · '+references.filter(r=>r.buffer).length+' loaded. Missing WAV: select the same name/size to relink. New additional sources start muted.';
  }
  function replace(ns,label){if(!ns.length||ns.length>20000)throw new Error('Нужно 1–20000 нот / Note limit: 20000');const next=$('[data-import-mode]').value==='append'?[...notes,...ns]:ns;if(next.length>20000)throw new Error('Maximum 20000 total candidates');save();notes=next;page=0;$('[data-source]').textContent=label+' · '+notes.length+' notes';render();}
  function filtered(){const mode=$('[data-filter]').value;return notes.map((n,i)=>({n,i})).filter(({n})=>mode==='all'||mode==='drum'&&n.kind==='drum'||mode==='confirmed'&&n.confirmed||mode==='unknown'&&!n.evidence||n.evidence?.level===mode);}
- function render(){const tbody=$('tbody');tbody.replaceChildren();const list=filtered();page=Math.min(page,Math.max(0,Math.ceil(list.length/100)-1));for(const {n,i} of list.slice(page*100,(page+1)*100)){
+ function render(){updateWorkflow();const tbody=$('tbody');tbody.replaceChildren();const list=filtered();page=Math.min(page,Math.max(0,Math.ceil(list.length/100)-1));for(const {n,i} of list.slice(page*100,(page+1)*100)){
   const tr=document.createElement('tr');tr.style.borderLeft='4px solid '+noteColor(n);
-  for(const [key,type,step,min,max] of [['accepted','checkbox'],['key','number','1','0','127'],['start','number','.01','0','86400'],['duration','number','.01','.001','7200'],['velocity','number','1','1','127']]){const td=tr.insertCell(),input=document.createElement('input');input.type=type;input.setAttribute('aria-label',key+' note '+(i+1));if(type==='checkbox')input.checked=n[key];else{input.value=n[key];input.step=step;input.min=min;input.max=max;}
+  for(const [key,type,step,min,max] of [['accepted','checkbox'],['key','number','1','0','127'],['start','number','any','0','86400'],['duration','number','any','.001','7200'],['velocity','number','1','1','127']]){const td=tr.insertCell(),input=document.createElement('input');input.type=type;input.setAttribute('aria-label',key+' note '+(i+1));if(type==='checkbox')input.checked=n[key];else{input.value=n[key];input.step=step;input.min=min;input.max=max;}
    input.onchange=()=>{stop();if(!input.checkValidity()||type==='number'&&!Number.isFinite(input.valueAsNumber)){input.value=n[key];return;}save();n[key]=type==='checkbox'?input.checked:input.valueAsNumber;if(key!=='accepted'){delete n.evidence;n.confirmed=false;}$('[data-undo]').disabled=false;draw();};td.append(input);}
   const type=tr.insertCell(),select=document.createElement('select');select.setAttribute('aria-label','type note '+(i+1));select.add(new Option('Melody','melody'));select.add(new Option('Drum','drum'));select.value=n.kind??'melody';select.onchange=()=>{stop();save();n.kind=select.value;n.confirmed=false;delete n.evidence;render();};type.append(select);
   if(n.kind==='drum'){const drum=document.createElement('select');drum.setAttribute('aria-label','drum instrument note '+(i+1));if(!DRUM_CHOICES.some(([key])=>key===n.key))drum.add(new Option('Custom '+n.key,n.key));for(const [key,label] of DRUM_CHOICES)drum.add(new Option(key+' '+label,key));drum.value=n.key;drum.onchange=()=>{stop();save();n.key=Number(drum.value);n.confirmed=false;render();};type.append(drum);}
@@ -89,17 +95,37 @@ export function openReconstruction({onApply,bpm=98}={}){
   const sample=i=>mode==='left'?(l[i]??0):mode==='right'?(r[i]??0):mode==='side'?((l[i]??0)-(r[i]??0))*.5:((l[i]??0)+(r[i]??0))*.5;
   for(let i=0;i<len;i++){const at=(section.start-ref.offset+i/rate)*buf.sampleRate,j=Math.floor(at);if(analysis&&ratio>1){let sum=0,count=0;for(let k=j;k<Math.min(l.length,Math.floor(at+ratio));k++){sum+=sample(k);count++;}data[i]=sum/Math.max(1,count);}else{const f=at-j;data[i]=sample(j)*(1-f)+sample(j+1)*f;}}return {data,rate};}
 
- const guard=fn=>async()=>{if(busy)return;for(const input of d.querySelectorAll('input[type=number]')){if(!input.checkValidity()||!Number.isFinite(input.valueAsNumber)){input.reportValidity();status('Проверьте числовые параметры / Check numeric inputs');return;}}busy=true;const token=++job;d.querySelectorAll('input,select,textarea,button:not([data-close]):not([data-stop])').forEach(e=>e.disabled=true);try{stop();await fn(()=>!closed&&token===job);}catch(e){stop();if(!closed)status(e.message);}finally{busy=false;if(!closed){d.querySelectorAll('input,select,textarea,button').forEach(e=>e.disabled=false);render();$('[data-apply]').disabled=applied;}}};
+ const guard=fn=>async()=>{if(busy)return;for(const input of d.querySelectorAll('input[type=number]:not(tbody input)')){if(!input.checkValidity()||!Number.isFinite(input.valueAsNumber)){input.reportValidity();status('Проверьте числовые параметры / Check numeric inputs');return;}}busy=true;const token=++job;d.querySelectorAll('input,select,textarea,button:not([data-close]):not([data-stop])').forEach(e=>e.disabled=true);try{stop();await fn(()=>!closed&&token===job);}catch(e){stop();if(!closed)status(e.message);}finally{busy=false;if(!closed){d.querySelectorAll('input,select,textarea,button').forEach(e=>e.disabled=false);render();$('[data-apply]').disabled=applied;}}};
  $('[data-wav]').onchange=guard(async alive=>{
-  const files=[...$('[data-wav]').files];$('[data-wav]').value='';if(!files.length)return;if(files.length>12)throw new Error('Maximum 12 WAV files');
-  const staged=[];for(const file of files){if(file.size>100*1024*1024)throw new Error('WAV max 100 MB each');status('Decoding '+file.name+'…');const bytes=await file.arrayBuffer(),view=new DataView(bytes);if(bytes.byteLength<12||view.getUint32(0)!==0x52494646||view.getUint32(8)!==0x57415645)throw new Error('Choose RIFF WAV');const decoded=await(await audio()).decodeAudioData(bytes);if(!alive())return;if(decoded.duration>1800)throw new Error('WAV max 30 minutes');staged.push({file,decoded});if([...references.map(r=>r.buffer),...staged.map(s=>s.decoded)].reduce((n,b)=>n+(b?b.length*b.numberOfChannels*4:0),0)>300*1024*1024)throw new Error('Session limit: 300 MB decoded audio');}
-  let loadedId=null;const next=references.map(r=>({...r}));for(const {file,decoded} of staged){let r=next.find(r=>!r.buffer&&r.name===file.name&&(!r.size||r.size===file.size));if(!r){r={id:'ref-'+Date.now()+'-'+Math.random().toString(36).slice(2),name:file.name,size:file.size,role:'other',offset:0,volume:70,muted:next.length>0,solo:false,stereo:'mid'};next.push(r);}Object.assign(r,{buffer:decoded,size:file.size,duration:decoded.duration});loadedId=r.id;}
-  const memory=next.reduce((sum,r)=>sum+(r.buffer?r.buffer.length*r.buffer.numberOfChannels*4:0),0);if(next.length>12||memory>300*1024*1024)throw new Error('Session limit: 12 WAV / 300 MB decoded audio');references=next;invalidate();chooseReference(loadedId);status(wavName+' · '+buffer.duration.toFixed(2)+' s · '+buffer.numberOfChannels+' channels');
+  const files=[...$('[data-wav]').files];$('[data-wav]').value='';if(!files.length)return;
+  const mb=bytes=>(bytes/1048576).toFixed(1)+' MiB';let file=null;
+  try{
+   if(files.length>12)throw new Error('Выбрано '+files.length+' файлов; максимум 12 / Max 12 files');
+   let next=references.map(r=>({...r})),loadedId=null;const messages=[];
+   for(file of files){
+    if(file.size>100*1024*1024)throw new Error('Размер файла '+mb(file.size)+'; максимум 100 MiB на файл / Per-file limit');
+    $('[data-wav-status]').value='Чтение / Reading '+file.name+' · '+mb(file.size);status('Decoding '+file.name+'…');
+    const bytes=await file.arrayBuffer(),format=reconstructionWavFormat(bytes);
+    const decoder=new OfflineAudioContext(2,1,format.decodeRate),decoded=await decoder.decodeAudioData(bytes);
+    if(!alive())return;
+    if(decoded.duration>1800)throw new Error('Длительность '+(decoded.duration/60).toFixed(1)+' min; максимум 30 min. Подготовьте более короткий WAV / Trim the WAV.');
+    const attached=attachWavReference(next,file,decoded);next=attached.references;loadedId=attached.active;
+    const memory=decodedAudioBytes(next);
+    if(next.length>12)throw new Error('В сессии '+next.length+' источников; максимум 12. Уберите ненужные ссылки / Remove unused sources.');
+    if(memory>300*1024*1024)throw new Error('Аудио в памяти: '+mb(memory)+'; лимит сессии 300 MiB (это не размер файла). Уберите ненужные WAV / Remove sources or use shorter stems.');
+    messages.push(file.name+' · file '+mb(file.size)+' · decoded '+mb(decoded.length*decoded.numberOfChannels*4)+' · '+decoded.sampleRate+' Hz · '+decoded.numberOfChannels+' ch · '+decoded.duration.toFixed(2)+' s');
+   }
+   if(!alive())return;references=next;invalidate();chooseReference(loadedId);
+   $('[data-wav-status]').value='ЗАГРУЖЕНО / LOADED\n'+messages.join('\n')+'\nSession memory: '+mb(decodedAudioBytes(references))+' / 300 MiB. Next: choose section → Analyze.';
+   status(wavName+' · '+buffer.duration.toFixed(2)+' s · '+buffer.numberOfChannels+' channels · WAV loaded');
+  }catch(error){if(alive())$('[data-wav-status]').value='WAV НЕ ЗАГРУЖЕН / NOT LOADED: '+(file?.name??'selection')+'\n'+error.message+'\nПредыдущие источники сохранены / Previous sources preserved.';throw error;}
  });
+ $('[data-copy-wav]').onclick=async()=>{const field=$('[data-wav-status]');try{await navigator.clipboard.writeText(field.value);status('WAV details copied');}catch{field.focus();field.select();status('Ctrl+C — скопировать выделенный текст');}};
+
  $('[data-reference]').onchange=()=>{chooseReference($('[data-reference]').value);render();};
  for(const [selector,key] of [['data-role','role'],['data-ref-offset','offset'],['data-ref-volume','volume'],['data-ref-mute','muted'],['data-ref-solo','solo']])$('['+selector+']').onchange=()=>{const r=reference(),input=$('['+selector+']');if(!r)return;if(!input.checkValidity())return;stop();r[key]=input.type==='checkbox'?input.checked:input.type==='number'?input.valueAsNumber:input.value;if(key==='offset'){invalidate();render();}renderReferences();};
  $('[data-remove-reference]').onclick=guard(async()=>{const r=reference();if(!r)return;if(!await confirmAction('Remove source / Убрать источник',r.name+' — only the session reference is removed, not the disk file.','Remove'))return;references=references.filter(x=>x!==r);invalidate();chooseReference(references[0]?.id??null);status('Reference removed; disk file unchanged.');});
- $('[data-clear]').onclick=guard(async()=>{if(!await confirmAction('Clear reconstruction session / Очистить сессию','Candidates, WAV references and draft history will be cleared. Save session first. The project and disk files stay unchanged.','Clear session'))return;notes=[];history=[];references=[];active=null;buffer=null;wavName='';spectrum=null;page=0;applied=false;for(const [key,value] of Object.entries(defaultSettings))$('[data-'+key+']').value=value;chooseReference(null);$('[data-source]').textContent='Empty reconstruction session';$('[data-pdf-status]').value='PDF: waiting for file';$('[data-offset]').value=0;$('[data-start]').value=0;$('[data-chords]').value='';status('Session cleared; project and files unchanged.');});
+ $('[data-clear]').onclick=guard(async()=>{if(!await confirmAction('Clear reconstruction session / Очистить сессию','Candidates, WAV references and draft history will be cleared. Save session first. The project and disk files stay unchanged.','Clear session'))return;notes=[];history=[];references=[];active=null;buffer=null;wavName='';spectrum=null;page=0;applied=false;for(const [key,value] of Object.entries(defaultSettings))$('[data-'+key+']').value=value;chooseReference(null);$('[data-source]').textContent='Empty reconstruction session';$('[data-pdf-status]').value='PDF: waiting for file';$('[data-wav-status]').value='WAV: waiting for file';$('[data-offset]').value=0;$('[data-start]').value=0;$('[data-chords]').value='';status('Session cleared; project and files unchanged.');});
 
  $('[data-midi]').onchange=guard(async alive=>{const file=$('[data-midi]').files[0];$('[data-midi]').value='';if(!file)return;if(file.size>20*1024*1024)throw new Error('MIDI max 20 MB');const seq=importMidi(await file.arrayBuffer());if(alive()){replace(midiCandidates(seq,{includeDrums:true}).map(n=>({...n,origin:{file:file.name,timing:'MIDI tempo map'}})),file.name+' · original MIDI tempo map → seconds');status('MIDI loaded; offset aligns it to WAV.');}});
  $('[data-pdf]').onchange=guard(async alive=>{
@@ -172,7 +198,7 @@ export function openReconstruction({onApply,bpm=98}={}){
  $('[data-save-session]').onclick=guard(async()=>{const data={format:'SPECCA_RECONSTRUCTION',version:2,notes,active,references:references.map(({buffer,...meta})=>meta),settings:Object.fromEntries(settingsKeys.map(k=>[k,$('[data-'+k+']').value]))};download(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),'reconstruction-session.json');status('Session saved; WAV references must be reloaded by matching name/size.');});
  $('[data-session]').onchange=guard(async alive=>{const file=$('[data-session]').files[0];$('[data-session]').value='';if(!file)return;if(file.size>15*1024*1024)throw new Error('Session max 15 MB');const data=validateReconSession(JSON.parse(await file.text()));if(!alive())return;
   notes=data.notes;history=[];references=data.references;active=data.active;page=0;spectrum=null;
-  for(const [key,value] of Object.entries(data.settings))$('[data-'+key+']').value=value;chooseReference(active);$('[data-source]').textContent=file.name+' · '+notes.length+' candidates';status('Draft loaded · '+references.length+' WAV references need relinking. Evidence cleared until reassessment.');
+  for(const [key,value] of Object.entries(data.settings))$('[data-'+key+']').value=value;chooseReference(active);$('[data-source]').textContent=file.name+' · '+notes.length+' candidates';$('[data-wav-status]').value='Сессия открыта: WAV не вложены. Загрузите те же файлы для перепривязки / Relink WAV files.';status('Draft loaded · '+references.length+' WAV references need relinking. Evidence cleared until reassessment.');
  });
  $('[data-export]').onclick=guard(async()=>{const seq=reconstructionSequence(validate(),{tempo:num('[data-bpm]')});download(new Blob([writeArrangementMIDI(seq)],{type:'audio/midi'}),'reconstructed-part.mid');status('MIDI exported · melody and drums separated');});
  $('[data-apply]').onclick=guard(async()=>{await onApply(validate(),{name:wavName||'Reconstructed part'});applied=true;status('Added as a new MIDI channel · project Undo available. WAV is not embedded; import it separately if needed.');});
