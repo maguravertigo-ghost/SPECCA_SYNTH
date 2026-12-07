@@ -1,3 +1,4 @@
+import {mountSpectrumVariants} from './spectrumVariants.js';
 import {mountRulesMelodyPanel} from './rulesMelodyPanel.js';
 import {mountLocalMelodyPanel} from './localMelodyPanel.js';
 import {spectrumNotes} from '../editor/spectrumNotes.js';
@@ -117,7 +118,7 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
         const sections = isDrum ? DRUM_SECTIONS : MELODIC_SECTIONS;
         fields.section.replaceChildren(...sections.map(args => new Option(...args)));
         if (sections.some(([, value]) => defaults.section === value)) fields.section.value = defaults.section;
-        let spectralFrames=null,spectralNotes=[],analysisKey=null,analysisController=null,analysisFailed=false;
+        let spectralReady=false,spectralFrames=null,spectralNotes=[],analysisKey=null,analysisController=null,analysisFailed=false;
         const controller=new AbortController(),spectralStatus=dialog.querySelector('[data-spectrum-status]');
         const spectrumImages=new WeakMap();
         const spectrumNumeric=[...dialog.querySelectorAll('[data-spectrum] input[type=number]')];
@@ -131,14 +132,22 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
             if(input!==fields.threshold)slider.addEventListener('input',()=>{input.value=slider.value;input.dispatchEvent(new Event('input',{bubbles:true}));});
         }
         const spectrumPlayer=createNotePreview({prepare:()=>preview?.prepare?.(),startVoice:(...args)=>preview.startVoice(...args),silence:()=>preview?.silence?.(),onState:(state,error)=>{if(state==='error')spectralStatus.textContent=`Preview failed: ${error.message}`;}});
-        dialog.querySelector('[data-spectrum-play]').onclick=()=>{if(preview&&spectralNotes.length)spectrumPlayer.play(spectralNotes,{lengthTicks:spectrum.lengthTicks,timeDivision:preview.timeDivision,bpm:preview.bpm});};
+        dialog.querySelector('[data-spectrum-play]').onclick=()=>{variants.recent();if(preview&&spectralNotes.length)spectrumPlayer.play(spectralNotes,{lengthTicks:spectrum.lengthTicks,timeDivision:preview.timeDivision,bpm:preview.bpm});};
         dialog.querySelector('[data-spectrum-stop]').onclick=()=>spectrumPlayer.stop();
+        function drawSpectralNotes(){
+            const svg=dialog.querySelector('[data-spectrum-preview]');svg.querySelectorAll('[data-spectrum-note]').forEach(n=>n.remove());
+            const low=Number(fields.minKey.value),high=Number(fields.maxKey.value),base=new Set(variants.overlay().map(n=>[n.key,n.tick,n.dur].join(':')));
+            for(const note of spectralNotes){const rect=document.createElementNS('http://www.w3.org/2000/svg','rect');rect.dataset.spectrumNote='';for(const [k,v] of Object.entries({x:note.tick/spectrum.lengthTicks*600,y:(high-note.key)/(high-low+1)*120,width:Math.max(1,note.dur/spectrum.lengthTicks*600),height:Math.max(2,120/(high-low+1)),fill:!base.size||base.has([note.key,note.tick,note.dur].join(':'))?'#79caba':'#c8b7ff','fill-opacity':.85}))rect.setAttribute(k,v);svg.append(rect);}
+        }
+        const variants=mountSpectrumVariants({dialog,fields,context:spectrum?.context??(spectrum?{lengthTicks:spectrum.lengthTicks,timeDivision:preview?.timeDivision??480,bpm:preview?.bpm??120,sourceKey:'unknown',label:'WAV'}:null),getNotes:()=>spectralNotes,
+            play:(notes,context)=>{if(preview)spectrumPlayer.play(notes,context);},refresh:()=>updateSpectrum(),
+            useExact:(notes,{freeze=false}={})=>{spectrumPlayer.stop();if(freeze){analysisController?.abort();analysisKey=null;}spectralNotes=structuredClone(notes);spectralReady=!!notes.length;dialog.querySelector('[value=generate]').disabled=!spectralReady;dialog.querySelector('[data-spectrum-play]').disabled=!spectralReady||!preview;drawSpectralNotes();spectralStatus.textContent=notes.length+' notes in selected result · Generate applies this exact result.';}});
         function updateSpectrum(){
             spectrumPlayer.stop();
             for(const input of spectrumNumeric){const slider=dialog.querySelector(`[data-spectrum-slider="${input.name}"]`);if(input.value!==''&&input.validity.valid)slider.value=input.value;}
             const poly=fields.spectrumMode.value==='poly';
             for(const name of ['spectrumVoices','harmonicDb']){fields[name].disabled=fields.source.value!=='spectrum'||!poly;const label=fields[name].closest('label');label.classList.toggle('local-inactive',!poly);label.title=poly?'':'Используется только в полифоническом режиме.';dialog.querySelector(`[data-spectrum-slider="${name}"]`).disabled=fields[name].disabled;}
-            spectralNotes=[];dialog.querySelector('[data-spectrum-play]').disabled=true;
+            spectralReady=false;spectralNotes=[];dialog.querySelector('[data-spectrum-play]').disabled=true;
 
             if(fields.threshold.value!==''&&fields.threshold.validity.valid)fields.thresholdSlider.value=fields.threshold.value;
             const threshold=Number(fields.threshold.value),margin=Number(fields.releaseMargin.value);
@@ -163,7 +172,7 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
             spectralNotes=spectrumNotes(spectralFrames,{mode:fields.spectrumMode.value,maxVoices:Number(fields.spectrumVoices.value),harmonicDb:Number(fields.harmonicDb.value),lengthTicks:spectrum.lengthTicks,threshold:Number(fields.threshold.value),releaseMargin:Number(fields.releaseMargin.value),minTicks:spectrum.msToTicks(Number(fields.minMs.value)),gapTicks:spectrum.msToTicks(Number(fields.gapMs.value)),minKey:Number(fields.minKey.value),maxKey:Number(fields.maxKey.value)});
             const low=Number(fields.minKey.value),high=Number(fields.maxKey.value),range=high-low+1;
             for(const frame of spectralFrames){if(!frame.image)continue;if(!spectrumImages.has(frame))spectrumImages.set(frame,frame.image.toDataURL());const image=document.createElementNS('http://www.w3.org/2000/svg','image');for(const [k,v] of Object.entries({x:frame.startTick/spectrum.lengthTicks*600,y:-(127-high)/range*120,width:(frame.endTick-frame.startTick)/spectrum.lengthTicks*600,height:128/range*120,opacity:.4,preserveAspectRatio:'none',href:spectrumImages.get(frame)}))image.setAttribute(k,v);svg.append(image);}
-            for(const note of spectralNotes){const rect=document.createElementNS('http://www.w3.org/2000/svg','rect');const low=Number(fields.minKey.value),high=Number(fields.maxKey.value);for(const [k,v] of Object.entries({x:note.tick/spectrum.lengthTicks*600,y:(high-note.key)/(high-low+1)*120,width:Math.max(1,note.dur/spectrum.lengthTicks*600),height:Math.max(2,120/(high-low+1)),fill:'#79caba','fill-opacity':.85}))rect.setAttribute(k,v);svg.append(rect);}
+            spectralNotes=variants.update(spectralNotes);spectralReady=!!spectralNotes.length;drawSpectralNotes();
             button.disabled=!spectralNotes.length;dialog.querySelector('[data-spectrum-play]').disabled=!spectralNotes.length||!preview;
             spectralStatus.textContent=`${spectralNotes.length} candidate notes · найдено нот · ${poly?`poly ≤ ${fields.spectrumVoices.value} voices/clip`:'mono'} · ${spectralFrames.reduce((sum,f)=>sum+f.pixels.length/128,0)} slices · step ≤ ${Math.max(...spectralFrames.map(f=>f.stepMs??Number(fields.spectrumHop.value)),0).toFixed(1)} ms · FFT ${fields.spectrumFFT.value}. Generate — применить; Cancel — закрыть без изменений. Одно Undo отменяет всю группу.`;
         }
@@ -224,12 +233,12 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
             refreshPhrases();updateSpectrum();localPanel?.update();rulesPanel.update();
         };
         dialog.querySelector('[data-manage]').onclick=async()=>{player.stop();await openPhraseLibrary();try{library=await readPhraseLibrary();libraryError='';}catch(error){libraryError=error.message;}if(dialog.open)refreshCollections();};
-        form.addEventListener('submit',e=>{if(e.submitter?.value==='generate'&&fields.source.value==='rules'&&!rulesPanel.getNotes().length)e.preventDefault();if(e.submitter?.value==='generate'&&fields.source.value==='local'&&!localPanel?.getNotes().length)e.preventDefault();if(e.submitter?.value==='generate'&&fields.source.value==='spectrum'&&(!spectralFrames||dialog.querySelector('[value=generate]').disabled))e.preventDefault();if(e.submitter?.value==='generate'&&fields.source.value==='library'&&!library.phrases.some(p=>p.id===fields.phrase.value))e.preventDefault();});
+        form.addEventListener('submit',e=>{if(e.submitter?.value==='generate'&&fields.source.value==='rules'&&!rulesPanel.getNotes().length)e.preventDefault();if(e.submitter?.value==='generate'&&fields.source.value==='local'&&!localPanel?.getNotes().length)e.preventDefault();if(e.submitter?.value==='generate'&&fields.source.value==='spectrum'&&(!spectralReady||dialog.querySelector('[value=generate]').disabled))e.preventDefault();if(e.submitter?.value==='generate'&&fields.source.value==='library'&&!library.phrases.some(p=>p.id===fields.phrase.value))e.preventDefault();});
         refreshCollections();
         rememberDialogControls(dialog,`pattern-generator:${isDrum?'drums':'melodic'}`,[
             '[name=rulesSeed]','[name=source]','[name=collection]','[name=role]','[name=phrase]','[name=pitch]',
             '[name=spectrumMode]','[name=spectrumVoices]','[name=harmonicDb]','[name=spectrumHop]','[name=spectrumFFT]','[name=threshold]','[name=releaseMargin]','[name=minMs]','[name=gapMs]','[name=minKey]','[name=maxKey]','[name=tonic]','[name=mode]','[name=style]','[name=preset]','[name=section]','[name=operation]',...(localPanel?.selectors??[])]);
-        fields.source.onchange();
+        variants.restoreLast();fields.source.onchange();
         dialog.addEventListener('cancel',()=>player.stop());
         form.addEventListener('submit',()=>{player.stop();spectrumPlayer.stop();});
         dialog.addEventListener('close', () => {

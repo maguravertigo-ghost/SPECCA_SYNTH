@@ -1681,3 +1681,8 @@ body .log-box { -webkit-user-select:none; user-select:none; }
 .reconstruction [data-evidence-info],.reconstruction [data-references-info] { user-select:text; }
 .reconstruction .recon-table td:last-child { min-width:170px; max-width:320px; overflow-wrap:anywhere; }
 .reconstruction .recon-table td select { min-width:110px; margin:2px 0; }
+.spectrum-variants { border-top:1px solid var(--border); padding-top:12px; margin-top:12px; }
+.spectrum-variants h3 { margin:4px 0; }
+.spectrum-variants textarea { width:100%; box-sizing:border-box; color:var(--text); background:var(--panel-2); user-select:text; }
+.spectrum-additions { max-height:150px; overflow:auto; font-size:12px; }
+.spectrum-additions label { display:block; padding:3px; }
