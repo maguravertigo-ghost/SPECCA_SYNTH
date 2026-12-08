@@ -1686,3 +1686,9 @@ body .log-box { -webkit-user-select:none; user-select:none; }
 .spectrum-variants textarea { width:100%; box-sizing:border-box; color:var(--text); background:var(--panel-2); user-select:text; }
 .spectrum-additions { max-height:150px; overflow:auto; font-size:12px; }
 .spectrum-additions label { display:block; padding:3px; }
+.recon-layers { border:1px solid var(--border); border-radius:5px; padding:10px; margin-bottom:12px; }
+.recon-layers h3 { margin:0; }
+.recon-layers [data-layers] { max-height:220px; overflow:auto; }
+.recon-layers [data-layers] .recon-controls { border-bottom:1px solid var(--border); padding:6px 0; }
+.recon-layers [data-layers] span { flex:1; min-width:140px; overflow-wrap:anywhere; font-size:12px; }
+.recon-layers [data-layers] label { flex:none; min-width:60px; }

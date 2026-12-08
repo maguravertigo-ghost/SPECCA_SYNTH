@@ -1,14 +1,16 @@
+import {validateLayers} from './reconstructionLayers.js';
 import {Sequence} from './sequence.js';
 export const RECON_ROLES=['original','bass','melody','vocal','drums','other'];
 export const DRUM_CHOICES=[[36,'Kick'],[38,'Snare'],[42,'Closed hat'],[46,'Open hat'],[45,'Low tom'],[48,'High tom'],[49,'Crash'],[51,'Ride'],[39,'Clap']];
 export function invalidateEvidence(notes){return notes.map(n=>{const copy={...n};delete copy.evidence;return copy;});}
 export function noteColor(n){if(!n.accepted)return '#777';return {high:'#63df8c',medium:'#ffd166',low:'#ed817e'}[n.evidence?.level]??'#77d9e8';}
 export function validateReconSession(data){
- if(data?.format!=='SPECCA_RECONSTRUCTION'||![1,2].includes(data.version)||!Array.isArray(data.notes)||data.notes.length>20000)throw new Error('Invalid reconstruction session');
+ if(data?.format!=='SPECCA_RECONSTRUCTION'||![1,2,3].includes(data.version)||!Array.isArray(data.notes)||data.notes.length>20000)throw new Error('Invalid reconstruction session');
  const finite=(v,min,max)=>Number.isFinite(v)&&v>=min&&v<=max;
  const notes=data.notes.map(n=>{
   if(!n||!Number.isInteger(n.key)||!finite(n.key,0,127)||!finite(n.start,0,86400)||!finite(n.duration,.001,7200)||!finite(n.velocity,1,127)||typeof n.accepted!=='boolean'||typeof n.source!=='string')throw new Error('Invalid candidate');
   const copy={key:n.key,start:n.start,duration:n.duration,velocity:n.velocity,accepted:n.accepted,source:n.source.slice(0,250),kind:n.kind==='drum'?'drum':'melody',confirmed:n.confirmed===true};
+  if(typeof n.layerId==='string')copy.layerId=n.layerId.slice(0,100);
   if(['low','mid','high'].includes(n.band))copy.band=n.band;
   if(n.origin&&typeof n.origin==='object')copy.origin=Object.fromEntries(Object.entries(n.origin).filter(([k,v])=>['file','page','row','bar','string','fret','timing'].includes(k)&&(typeof v==='string'||Number.isFinite(v))).map(([k,v])=>[k,typeof v==='string'?v.slice(0,200):v]));
   // Scores are deliberately not restored: WAV contents must be relinked and reassessed.
@@ -25,7 +27,7 @@ export function validateReconSession(data){
  const settings={};for(const [key,[lo,hi]] of Object.entries(ranges)){const v=Number(data.settings?.[key]);if(data.settings?.[key]!=null){if(!finite(v,lo,hi))throw new Error('Invalid setting: '+key);settings[key]=v;}}
  for(const [key,choices] of Object.entries({'pdf-duration':['gap','fixed'],'import-mode':['replace','append'],filter:['all','high','medium','low','unknown','confirmed','drum'],listen:['both','wav','notes']}))if(choices.includes(data.settings?.[key]))settings[key]=data.settings[key];
  if(['mid','left','right','side'].includes(data.settings?.stereo))settings.stereo=data.settings.stereo;
- return {notes,references,settings,active:references.some(r=>r.id===data.active)?data.active:references[0]?.id??null};
+ return {notes,references,settings,layers:validateLayers(data.layers),active:references.some(r=>r.id===data.active)?data.active:references[0]?.id??null};
 }
 export function reconstructionSequence(notes,{tempo=120,timeDivision=480,toTick=s=>s*tempo/60*timeDivision,name='Reconstruction'}={}){
  const seq=new Sequence({tempo,timeDivision,channels:[]});
