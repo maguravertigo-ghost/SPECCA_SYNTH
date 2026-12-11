@@ -1,3 +1,4 @@
+import {openLoopDetection} from './loopDetection.js';
 import {mountSpectrumVariants} from './spectrumVariants.js';
 import {mountRulesMelodyPanel} from './rulesMelodyPanel.js';
 import {mountLocalMelodyPanel} from './localMelodyPanel.js';
@@ -9,7 +10,7 @@ import {readPhraseLibrary} from '../core/phraseLibraryStore.js';
 import {openPhraseLibrary} from './phraseLibrary.js';
 import { TONICS, DRUM_GROOVES, DRUM_SECTIONS, MELODIC_SECTIONS, MUSIC_PRESETS } from '../editor/noteGenerator.js';
 
-export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, preview = null, spectrum = null, localContext = null }) {
+export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, preview = null, spectrum = null, loopDetection = null, localContext = null }) {
     let library={sources:[],phrases:[]},libraryError='';
     try{library=await readPhraseLibrary();}catch(error){libraryError=error.message;}
     return new Promise(resolve => {
@@ -19,7 +20,7 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
         dialog.innerHTML = `<form method="dialog">
             <h2 class="arr-dialog-title">Generate ${isDrum ? 'drum groove' : 'notes'}</h2>
             <div class="arr-dialog-body">
-                <label class="arr-field"><span>Source</span><select name="source"><option value="rules">Built-in rules</option>${!isDrum&&localContext?'<option value="local">Local phrase generator</option>':''}<option value="library">Library phrase</option><option value="spectrum">WAV spectrogram (experimental)</option></select></label>
+                <label class="arr-field"><span>Source</span><select name="source"><option value="rules">Built-in rules</option>${!isDrum&&localContext?'<option value="local">Local phrase generator</option>':''}<option value="library">Library phrase</option><option value="spectrum">WAV spectrogram (experimental)</option><option value="loop">Определение лупа / Loop detection</option></select></label>
                 <fieldset data-spectrum hidden><legend>WAV → редактируемые ноты</legend>
                     <p class="muted">Источник — WAV-канал сразу под текущим, в пределах открытого паттерна. Полифонический режим отслеживает несколько ярких полос одновременно: аккорды и одиночные ноты. Обертоны и реверберация могут быть приняты за ноты; это не точное восстановление MIDI из микса.</p>
                     <label class="arr-field"><span>Режим поиска</span><select name="spectrumMode"><option value="poly">Полифония · несколько полос</option><option value="mono">Моно · самая яркая высота (прежний)</option></select></label>
@@ -218,6 +219,10 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
         }
         fields.role.replaceChildren(new Option('All compatible roles',''),...(isDrum?['drums']:['lead','bass','chords']).map(r=>new Option(r,r)));
         fields.collection.onchange=refreshPhrases;fields.role.onchange=refreshPhrases;fields.phrase.onchange=refreshPhrases;
+        fields.source.addEventListener('change',()=>{if(fields.source.value==='loop'){
+            if(loopDetection)openLoopDetection(loopDetection);else{const out=dialog.querySelector('[data-spectrum-status]');out.textContent='Для лупа нужен WAV под текущим каналом / Place WAV below this channel';}
+            fields.source.value='spectrum';fields.source.onchange();
+        }});
         fields.source.onchange=()=>{
             for(const section of previewSections)section.hidden=section.dataset.generatorPreview!==fields.source.value;
             const useLibrary=fields.source.value==='library',useSpectrum=fields.source.value==='spectrum',useLocal=fields.source.value==='local';libraryBox.hidden=!useLibrary;dialog.querySelector('[data-spectrum]').hidden=!useSpectrum;

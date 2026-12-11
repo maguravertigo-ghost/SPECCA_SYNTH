@@ -6,7 +6,7 @@ import {ghostNotesBelow} from './ghostNotes.js';
 import {isTransportSpace} from '../ui/transportShortcuts.js';
 import {phrasePatternNotes} from './phraseLibrary.js';
 import {openDrumSequencer} from '../ui/drumSequencer.js';
-import {prepareAudio,createAudioFollower} from '../core/audioTracks.js';
+import {decodeAsset,prepareAudio,createAudioFollower} from '../core/audioTracks.js';
 import {getAudioContext,getAudioOutput} from '../core/synth.js';
 import { openChipSynth } from '../ui/chipSynthDialog.js';
 import { mountManualKeyboard } from '../ui/manualKeyboard.js';
@@ -1217,6 +1217,9 @@ export function mountPianoRoll(rootEl, opts = {}) {
         const kind = channel.isDrum ? 'drums' : 'melodic';
         const choice = await chooseGeneratedNotes({ isDrum: channel.isDrum, hasNotes: pattern.notes.length > 0,
             localContext:{...melodyHarmonySources(seq,pattern,state),timeDivision:seq.timeDivision,stepsPerBar:seq.stepsPerBar,lengthTicks:pattern.lengthTicks,ticksPerBar:seq.ticksPerBar,sourceNotes:pattern.notes.map(({key,tick,dur,vel})=>({key,tick,dur,vel}))},
+            loopDetection:reference.audio?.length?(()=>{const clip=reference.audio[0],asset=seq.audioAssets.find(a=>a.id===clip.assetId),offset=clip.offsetSeconds??0,duration=clip.duration;
+                return {load:async()=>{await prepareManualVoice(seq,channel);return {buffer:await decodeAsset(asset,getAudioContext()),offset,duration,name:asset.name};},trim:(start,end)=>{if(getSeq()!==seq||!seq.audioClips.includes(clip)||clip.offsetSeconds!==undefined&&clip.offsetSeconds!==offset||clip.duration!==duration)throw new Error('Clip changed; reopen loop detection');stop(false);clip.offsetSeconds=offset+start;clip.startSeconds+=start;clip.duration=end-start;onEdit?.();}};
+            })():null,
             spectrum:reference.audio?.length?{context:{lengthTicks:pattern.lengthTicks,timeDivision:seq.timeDivision,bpm:seq.tempo,label:reference.channel?.name||'WAV',sourceKey:JSON.stringify({origin:reference.origin,clips:reference.audio.map(c=>({assetId:c.assetId,start:c.startSeconds,offset:c.offsetSeconds,duration:c.duration})),tempo:seq.tempo,tempoChanges:seq.tempoChanges})},lengthTicks:pattern.lengthTicks,msToTicks:ms=>seq.secondsToTicks(seq.ticksToSeconds(reference.origin)+ms/1000)-reference.origin,load:(signal,options={})=>buildGhostSpectrogram(seq,reference,{signal,...options})}:null,
             defaults: generationDefaults[kind],preview:{timeDivision:seq.timeDivision,bpm:seq.tempo,
                 prepare:()=>prepareManualVoice(seq,channel),
