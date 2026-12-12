@@ -1,3 +1,11 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {detectLoop,encodeLoopWav} from '../js/editor/loopDetection.js';
 test('loop search finds repeated beginning after minimum and refuses silence',()=>{const rate=1000,period=2400,samples=new Float32Array(period*3);let seed=42;const first=new Float32Array(period);for(let i=0;i<period;i++){seed=(seed*1664525+1013904223)>>>0;first[i]=(seed/2147483648-1)*(.3+.6*Math.sin(i*.002)**2);}for(let i=0;i<samples.length;i++)samples[i]=first[i%period];const found=detectLoop(samples,rate,{minSeconds:1,referenceSeconds:.5});assert.ok(found.length);assert.ok(Math.abs(found[0].end-2.4)<.003);assert.ok(found[0].score>.99);assert.throws(()=>detectLoop(new Float32Array(5000),rate));});
 test('loop WAV exports exact stereo frames and headers without modifying source',()=>{const l=new Float32Array([0,.5,1,-1]),r=new Float32Array([1,0,-.5,.5]);const b=encodeLoopWav({sampleRate:4,length:4,numberOfChannels:2,getChannelData:c=>c?r:l},.25,.75),v=new DataView(b);assert.equal(b.byteLength,52);assert.equal(v.getUint16(22,true),2);assert.equal(v.getUint32(24,true),4);assert.equal(v.getInt16(44,true),16384);assert.equal(v.getInt16(48,true),32767);assert.throws(()=>encodeLoopWav({sampleRate:4,length:4},.5,.2));});
+test('five-note triangle phrase retains fifth note and silent gaps instead of prefix four-note loop',()=>{
+ const rate=4000,period=rate*5,a=new Float32Array(period*3),keys=[100,125,150,175,100];
+ for(let i=0;i<a.length;i++){const phase=i%period,beat=Math.floor(phase/rate),local=(phase%rate)/rate;if(local<.35){const t=local*keys[beat];a[i]=.7*(2/Math.PI)*Math.asin(Math.sin(2*Math.PI*t));}}
+ const found=detectLoop(a,rate,{minSeconds:2,referenceSeconds:.25});assert.ok(found.length);assert.ok(Math.abs(found[0].end-5)<.01,JSON.stringify(found));assert.ok(found.every(c=>Math.abs(c.end-4)>.1));
+});
+test('min/max waveform preserves real signed gaps and negative-only samples',async()=>{
+ const {waveformBins}=await import('../js/editor/loopDetection.js');const a=new Float32Array([-.8,-.2,0,0,.2,.6,0,0]);const bins=waveformBins({length:8,sampleRate:8,numberOfChannels:1,getChannelData:()=>a},0,1,4);assert.ok(Math.abs(bins[0].min+.8)<1e-6);assert.equal(bins[0].max,0);assert.deepEqual(bins[1],{min:0,max:0});assert.deepEqual(bins[3],{min:0,max:0});
+});
