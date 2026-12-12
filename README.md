@@ -758,3 +758,13 @@ Loop detection больше не принимает совпадение тол�
 Волнограмма теперь показывает фактические min/max всех сэмплов пиксельного интервала, а не симметричный абсолютный пик с прореживанием. Пауза остаётся центральной линией. Добавлены временная шкала, подсветка выделения, Zoom selection с небольшим контекстом и отдельное прослушивание Seam: последние до 1.5 секунды → начало. Пауза перед концом не удаляется. Нет crossfade/автосокращения хвоста.
 
 Регрессия: синтетическая последовательность пяти triangle-нот с паузами, у которой пятая высота совпадает с первой, должна давать полный 5-секундный период, а не ложную 4-секундную границу. Это проверка алгоритма, а не измерение пользовательского WAV.
+
+### Loop editor navigation (v1.57.2)
+The loop waveform supports wheel zoom at the cursor, Shift+wheel pan, a full-width
+scrollbar, Fit and selection zoom. Click sets the chosen Start/End marker; drag a
+marker for direct editing. Repeat can be disabled for one-shot selection preview.
+Quiet seam locally adjusts both boundaries by at most 10 ms, considering every
+channel; it does not apply fades, alter samples, or guarantee musical continuity.
+Audition the end-to-start transition before trimming/exporting. Search suggestions
+still use the existing strict repeat detector; manual selection is not a verified
+algorithm result. Search starts at the selected Start, not the displayed viewport.
