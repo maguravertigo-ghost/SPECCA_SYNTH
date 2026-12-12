@@ -1698,3 +1698,5 @@ body .log-box { -webkit-user-select:none; user-select:none; }
 .loop-detection input,.loop-detection textarea { box-sizing:border-box; min-width:100px; padding:8px; background:var(--panel-2); color:var(--text); border:1px solid var(--border); }
 .loop-detection textarea { display:block; width:100%; user-select:text; margin-top:12px; }
 .loop-detection label { display:flex; flex-direction:column; gap:5px; margin:8px 0; }
+/* The playhead is an overlay, not a second opaque waveform surface. */
+.loop-detection canvas[data-head] { background:transparent; }
