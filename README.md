@@ -768,3 +768,12 @@ channel; it does not apply fades, alter samples, or guarantee musical continuity
 Audition the end-to-start transition before trimming/exporting. Search suggestions
 still use the existing strict repeat detector; manual selection is not a verified
 algorithm result. Search starts at the selected Start, not the displayed viewport.
+
+Loop editor v1.57.3 adds an upper transport (Play/Pause/Stop, loop start/end),
+a moving yellow playhead, and a separate boundary strip above the waveform.
+Pause retains position; Stop resets to loop start. Wave tools select by dragging,
+seek without changing bounds, or pan by dragging. Boundary strip handles remain
+available in every tool. The normalized navigation slider pans the zoomed view;
+Shift+wheel and horizontal trackpad gestures also pan. At full-track zoom there
+is nothing to scroll, so the slider is disabled. Algorithm suggestions remain
+experimental and separate from manual editing.
