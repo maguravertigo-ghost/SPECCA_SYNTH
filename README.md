@@ -777,3 +777,10 @@ available in every tool. The normalized navigation slider pans the zoomed view;
 Shift+wheel and horizontal trackpad gestures also pan. At full-track zoom there
 is nothing to scroll, so the slider is disabled. Algorithm suggestions remain
 experimental and separate from manual editing.
+
+Spectral Generate v1.57.7 separates the analysis pitch filter from the viewport.
+Minimum/maximum MIDI pitches affect candidate extraction only; they no longer
+rescale the spectrum or move surviving notes. Independent time/pitch zoom buttons,
+wheel time zoom (Alt+wheel for pitch), drag panning, two navigation sliders and Fit
+control the view without rerunning FFT or changing generated notes. The full
+register background remains available for comparison while filtering candidates.

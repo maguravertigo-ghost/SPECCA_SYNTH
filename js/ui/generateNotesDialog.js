@@ -47,7 +47,7 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
                     <p class="muted">0 — начало и конец по одному порогу, как раньше. Например: порог 65%, допуск 8 → начало от 65%, продолжение до 57%. Помогает сохранить затухание; слишком большой допуск удлиняет шумовые хвосты. Более яркая другая высота по-прежнему начинает новую ноту.</p>
                     </details>
                     <p class="muted">Предпросмотр кандидатов: по горизонтали время паттерна, по вертикали высота. Это ещё не изменения проекта.</p>
-                    <output data-spectrum-range style="display:block;white-space:pre-wrap;user-select:text"></output><svg data-spectrum-preview preserveAspectRatio="none" viewBox="0 0 600 120" role="img" aria-label="Предпросмотр распознанных нот" style="display:block;width:100%;height:120px;background:#090a0d"></svg>
+                    <div data-spectrum-nav><div class="pattern-preview-controls"><button type="button" class="btn" data-view-fit>Весь трек / Fit</button><button type="button" class="btn" data-view-x-in>Время +</button><button type="button" class="btn" data-view-x-out>Время −</button><button type="button" class="btn" data-view-y-in>Высота +</button><button type="button" class="btn" data-view-y-out>Высота −</button></div><p>Колесо: зум времени · Alt+колесо: зум высоты · протяжка: панорама. Вид не зависит от фильтра нот.</p><label>Время<input type="range" min="0" max="1" step="0.00001" value="0" data-view-x style="width:100%"></label><label>Высота<input type="range" min="0" max="1" step="0.00001" value="0" data-view-y style="width:100%"></label><output data-view-info></output></div><output data-spectrum-range style="display:block;white-space:pre-wrap;user-select:text"></output><svg data-spectrum-preview preserveAspectRatio="none" viewBox="0 0 600 120" role="img" aria-label="Предпросмотр распознанных нот" style="display:block;width:100%;height:120px;background:#090a0d"></svg>
                     <output data-spectrum-time style="display:block;white-space:pre-wrap"></output><div class="pattern-preview-controls" data-spectrum-controls><button type="button" class="btn" data-spectrum-all-pitches>Весь регистр 0–127</button><button type="button" class="btn" data-spectrum-play>▶ Preview notes</button><button type="button" class="btn" data-spectrum-stop>■ Stop</button></div><p class="muted" data-spectrum-legend>Yellow: spectrum. Mint: candidate notes. Preview plays candidates with the current instrument, not the WAV.</p><output data-spectrum-status role="status"></output>
                 </fieldset>
                 <fieldset class="generator-library" data-library hidden><legend>Pattern library</legend>
@@ -101,7 +101,7 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
         const emptyLocalButtons=settings.querySelector('[data-local-melody] .pattern-preview-controls');
         if(emptyLocalButtons&&!emptyLocalButtons.children.length)emptyLocalButtons.remove();
         dockPreview('library',['[data-note-preview]','.generator-library .pattern-preview-controls','[data-preview-status]','[data-phrase-info]']);
-        dockPreview('spectrum',['[data-spectrum-range]','[data-spectrum-preview]','[data-spectrum-time]','[data-spectrum-controls]','[data-spectrum-legend]','[data-spectrum-status]']);
+        dockPreview('spectrum',['[data-spectrum-nav]','[data-spectrum-range]','[data-spectrum-preview]','[data-spectrum-time]','[data-spectrum-controls]','[data-spectrum-legend]','[data-spectrum-status]']);
         const rulesPreview=document.createElement('section');rulesPreview.dataset.generatorPreview='rules';previewPane.append(rulesPreview);previewSections.push(rulesPreview);
         const patternContext=localContext??{lengthTicks:1920,ticksPerBar:1920,stepsPerBar:16};
         const rulesPanel=mountRulesMelodyPanel({dialog,context:patternContext,preview,isDrum});
@@ -121,6 +121,7 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
         if (sections.some(([, value]) => defaults.section === value)) fields.section.value = defaults.section;
         let spectralReady=false,spectralFrames=null,spectralNotes=[],analysisKey=null,analysisController=null,analysisFailed=false;
         const controller=new AbortController(),spectralStatus=dialog.querySelector('[data-spectrum-status]');
+        const spectrumImages=new WeakMap();
         const spectrumNumeric=[...dialog.querySelectorAll('[data-spectrum] input[type=number]')];
         for(const input of spectrumNumeric){
             const controls=document.createElement('div');controls.className='spectrum-number-controls';
@@ -131,14 +132,30 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
             input.before(controls);controls.append(slider,input);
             if(input!==fields.threshold)slider.addEventListener('input',()=>{input.value=slider.value;input.dispatchEvent(new Event('input',{bubbles:true}));});
         }
+        const spectrumSvg=dialog.querySelector('[data-spectrum-preview]'),view={x:0,y:0,w:600,h:120};let pan=null;
+        spectrumSvg.style.touchAction='none';spectrumSvg.style.cursor='grab';
+        function showSpectrumView(){
+            view.x=Math.max(0,Math.min(600-view.w,view.x));view.y=Math.max(0,Math.min(120-view.h,view.y));
+            spectrumSvg.setAttribute('viewBox',`${view.x} ${view.y} ${view.w} ${view.h}`);
+            for(const [axis,total,size] of [['x',600,'w'],['y',120,'h']]){const el=dialog.querySelector('[data-view-'+axis+']');el.disabled=view[size]>=total;el.value=total>view[size]?view[axis]/(total-view[size]):0;}
+            const length=spectrum?.lengthTicks??0;
+            dialog.querySelector('[data-view-info]').textContent=`Вид: tick ${(view.x/600*length).toFixed(0)}–${((view.x+view.w)/600*length).toFixed(0)} · MIDI ${Math.max(0,127-Math.floor((view.y+view.h)/120*128)).toFixed(0)}–${Math.min(127,127-Math.floor(view.y/120*128)).toFixed(0)}`;
+        }
+        function zoomSpectrum(axis,factor,anchor=.5){const size=axis==='x'?'w':'h',total=axis==='x'?600:120,old=view[size];view[size]=Math.max(axis==='x'?.6:120/128*4,Math.min(total,old*factor));view[axis]+=(old-view[size])*anchor;showSpectrumView();}
+        for(const axis of ['x','y']){dialog.querySelector('[data-view-'+axis+'-in]').onclick=()=>zoomSpectrum(axis,.5);dialog.querySelector('[data-view-'+axis+'-out]').onclick=()=>zoomSpectrum(axis,2);dialog.querySelector('[data-view-'+axis+']').oninput=e=>{view[axis]=Number(e.target.value)*((axis==='x'?600:120)-view[axis==='x'?'w':'h']);showSpectrumView();};}
+        dialog.querySelector('[data-view-fit]').onclick=()=>{Object.assign(view,{x:0,y:0,w:600,h:120});showSpectrumView();};
+        spectrumSvg.addEventListener('wheel',e=>{e.preventDefault();const rect=spectrumSvg.getBoundingClientRect(),axis=e.altKey?'y':'x';zoomSpectrum(axis,e.deltaY<0?.8:1.25,axis==='x'?(e.clientX-rect.left)/rect.width:(e.clientY-rect.top)/rect.height);},{passive:false});
+        spectrumSvg.onpointerdown=e=>{if(e.button!==0)return;pan={x:e.clientX,y:e.clientY,vx:view.x,vy:view.y};spectrumSvg.setPointerCapture(e.pointerId);spectrumSvg.style.cursor='grabbing';};
+        spectrumSvg.onpointermove=e=>{if(!pan)return;const r=spectrumSvg.getBoundingClientRect();view.x=pan.vx-(e.clientX-pan.x)/r.width*view.w;view.y=pan.vy-(e.clientY-pan.y)/r.height*view.h;showSpectrumView();};
+        spectrumSvg.onpointerup=spectrumSvg.onpointercancel=()=>{pan=null;spectrumSvg.style.cursor='grab';};showSpectrumView();
         const spectrumPlayer=createNotePreview({prepare:()=>preview?.prepare?.(),startVoice:(...args)=>preview.startVoice(...args),silence:()=>preview?.silence?.(),onState:(state,error)=>{if(state==='error')spectralStatus.textContent=`Preview failed: ${error.message}`;}});
         dialog.querySelector('[data-spectrum-play]').onclick=()=>{variants.recent();if(preview&&spectralNotes.length)spectrumPlayer.play(spectralNotes,{lengthTicks:spectrum.lengthTicks,timeDivision:preview.timeDivision,bpm:preview.bpm});};
         dialog.querySelector('[data-spectrum-all-pitches]').onclick=()=>{fields.minKey.value=0;fields.maxKey.value=127;fields.minKey.dispatchEvent(new Event('input',{bubbles:true}));};
         dialog.querySelector('[data-spectrum-stop]').onclick=()=>spectrumPlayer.stop();
         function drawSpectralNotes(){
             const svg=dialog.querySelector('[data-spectrum-preview]');svg.querySelectorAll('[data-spectrum-note]').forEach(n=>n.remove());
-            const low=Number(fields.minKey.value),high=Number(fields.maxKey.value),base=new Set(variants.overlay().map(n=>[n.key,n.tick,n.dur].join(':')));
-            for(const note of spectralNotes){const rect=document.createElementNS('http://www.w3.org/2000/svg','rect');rect.dataset.spectrumNote='';for(const [k,v] of Object.entries({x:note.tick/spectrum.lengthTicks*600,y:(high-note.key)/(high-low+1)*120,width:Math.max(1,note.dur/spectrum.lengthTicks*600),height:Math.max(2,120/(high-low+1)),fill:!base.size||base.has([note.key,note.tick,note.dur].join(':'))?'#79caba':'#c8b7ff','fill-opacity':.85}))rect.setAttribute(k,v);svg.append(rect);}
+            const low=0,high=127,base=new Set(variants.overlay().map(n=>[n.key,n.tick,n.dur].join(':')));
+            for(const note of spectralNotes){const rect=document.createElementNS('http://www.w3.org/2000/svg','rect');rect.dataset.spectrumNote='';for(const [k,v] of Object.entries({x:note.tick/spectrum.lengthTicks*600,y:(high-note.key)/(high-low+1)*120,width:Math.max(.02,note.dur/spectrum.lengthTicks*600),height:120/(high-low+1),fill:!base.size||base.has([note.key,note.tick,note.dur].join(':'))?'#79caba':'#c8b7ff','fill-opacity':.85}))rect.setAttribute(k,v);svg.append(rect);}
         }
         const variants=mountSpectrumVariants({dialog,fields,context:spectrum?.context??(spectrum?{lengthTicks:spectrum.lengthTicks,timeDivision:preview?.timeDivision??480,bpm:preview?.bpm??120,sourceKey:'unknown',label:'WAV'}:null),getNotes:()=>spectralNotes,
             play:(notes,context)=>{if(preview)spectrumPlayer.play(notes,context);},refresh:()=>updateSpectrum(),
@@ -178,15 +195,12 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
             const valid=['threshold','minMs','gapMs','minKey','maxKey','releaseMargin','spectrumVoices','harmonicDb'].every(n=>fields[n].value!==''&&fields[n].validity.valid)&&Number(fields.minKey.value)<=Number(fields.maxKey.value);
             if(!valid){button.disabled=true;spectralStatus.textContent='Проверьте числа: нижняя нота не должна быть выше верхней.';return;}
             spectralNotes=spectrumNotes(spectralFrames,{mode:fields.spectrumMode.value,maxVoices:Number(fields.spectrumVoices.value),harmonicDb:Number(fields.harmonicDb.value),lengthTicks:spectrum.lengthTicks,threshold:Number(fields.threshold.value),releaseMargin:Number(fields.releaseMargin.value),minTicks:spectrum.msToTicks(Number(fields.minMs.value)),gapTicks:spectrum.msToTicks(Number(fields.gapMs.value)),minKey:Number(fields.minKey.value),maxKey:Number(fields.maxKey.value)});
-            const low=Number(fields.minKey.value),high=Number(fields.maxKey.value),range=high-low+1;
             for(const frame of spectralFrames){
                 if(!frame.image)continue;
-                // Crop in raster coordinates rather than relying on oversized SVG images
-                // extending outside the viewport. Each row is one MIDI pitch, high to low.
-                const crop=document.createElement('canvas');crop.width=frame.image.width;crop.height=range;
-                crop.getContext('2d').drawImage(frame.image,0,127-high,frame.image.width,range,0,0,crop.width,range);
+                // Full-register background stays fixed; pitch bounds filter candidates only.
+                if(!spectrumImages.has(frame))spectrumImages.set(frame,frame.image.toDataURL());
                 const image=document.createElementNS('http://www.w3.org/2000/svg','image');
-                for(const [k,v] of Object.entries({x:frame.startTick/spectrum.lengthTicks*600,y:0,width:(frame.endTick-frame.startTick)/spectrum.lengthTicks*600,height:120,opacity:.65,preserveAspectRatio:'none',href:crop.toDataURL()}))image.setAttribute(k,v);
+                for(const [k,v] of Object.entries({x:frame.startTick/spectrum.lengthTicks*600,y:0,width:(frame.endTick-frame.startTick)/spectrum.lengthTicks*600,height:120,opacity:.65,preserveAspectRatio:'none',href:spectrumImages.get(frame)}))image.setAttribute(k,v);
                 svg.append(image);
             }
             dialog.querySelector('[data-spectrum-time]').textContent='Время паттерна: '+Array.from({length:5},(_,i)=>{const tick=spectrum.lengthTicks*i/4;const frame=spectralFrames.find(f=>tick>=f.startTick&&tick<=f.endTick);return frame&&Number.isFinite(frame.timelineStart)?(frame.timelineStart+(tick-frame.startTick)/(frame.endTick-frame.startTick)*(frame.timelineEnd-frame.timelineStart)).toFixed(2)+' s':'tick '+Math.round(tick);}).join('  |  ');
