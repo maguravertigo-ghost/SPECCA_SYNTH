@@ -21,7 +21,7 @@ export async function buildGhostSpectrogram(sequence,layer,{signal,hopMs=40,fftS
         if(!pixels||signal.aborted)break;
         const image=document.createElement('canvas');image.width=columns;image.height=128;const ctx=image.getContext('2d'),rgba=ctx.createImageData(columns,128);
         for(let x=0;x<columns;x++)for(let key=0;key<128;key++){const intensity=pixels[x*128+key]/255,offset=((127-key)*columns+x)*4;rgba.data[offset]=255;rgba.data[offset+1]=Math.round(145+100*intensity);rgba.data[offset+2]=0;rgba.data[offset+3]=Math.round(intensity*intensity*255);}
-        ctx.putImageData(rgba,0,0);images.push({image,pixels,startTick,endTick,fftSize,stepMs:(last-first)*1000/columns});
+        ctx.putImageData(rgba,0,0);images.push({image,pixels,startTick,endTick,fftSize,sourceName:asset.name,sourceStart:sourceFirst,sourceEnd:sourceFirst+last-first,sourceDuration:buffer.duration,clipDuration:clip.duration,analysedDuration:last-first,timelineStart:first,timelineEnd:last,stepMs:(last-first)*1000/columns});
     }}finally{await context.close?.();}
     return images;
 }

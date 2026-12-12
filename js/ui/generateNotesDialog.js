@@ -47,8 +47,8 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
                     <p class="muted">0 — начало и конец по одному порогу, как раньше. Например: порог 65%, допуск 8 → начало от 65%, продолжение до 57%. Помогает сохранить затухание; слишком большой допуск удлиняет шумовые хвосты. Более яркая другая высота по-прежнему начинает новую ноту.</p>
                     </details>
                     <p class="muted">Предпросмотр кандидатов: по горизонтали время паттерна, по вертикали высота. Это ещё не изменения проекта.</p>
-                    <svg data-spectrum-preview viewBox="0 0 600 120" role="img" aria-label="Предпросмотр распознанных нот" style="display:block;width:100%;height:120px;background:#090a0d"></svg>
-                    <div class="pattern-preview-controls" data-spectrum-controls><button type="button" class="btn" data-spectrum-play>▶ Preview notes</button><button type="button" class="btn" data-spectrum-stop>■ Stop</button></div><p class="muted" data-spectrum-legend>Yellow: spectrum. Mint: candidate notes. Preview plays candidates with the current instrument, not the WAV.</p><output data-spectrum-status role="status"></output>
+                    <output data-spectrum-range style="display:block;white-space:pre-wrap;user-select:text"></output><svg data-spectrum-preview viewBox="0 0 600 120" role="img" aria-label="Предпросмотр распознанных нот" style="display:block;width:100%;height:120px;background:#090a0d"></svg>
+                    <output data-spectrum-time style="display:block;white-space:pre-wrap"></output><div class="pattern-preview-controls" data-spectrum-controls><button type="button" class="btn" data-spectrum-play>▶ Preview notes</button><button type="button" class="btn" data-spectrum-stop>■ Stop</button></div><p class="muted" data-spectrum-legend>Yellow: spectrum. Mint: candidate notes. Preview plays candidates with the current instrument, not the WAV.</p><output data-spectrum-status role="status"></output>
                 </fieldset>
                 <fieldset class="generator-library" data-library hidden><legend>Pattern library</legend>
                     <label class="arr-field"><span>Collection</span><select name="collection" aria-label="Phrase collection"></select></label>
@@ -162,17 +162,25 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
             if(!spectrum){spectralStatus.textContent='Расположите WAV-канал сразу под текущим. Аудиоклип должен пересекаться с этим паттерном по времени.';button.disabled=true;return;}
             const key=`${fields.spectrumHop.value}:${fields.spectrumFFT.value}`;
             if(key!==analysisKey){
+                dialog.querySelector('[data-spectrum-range]').textContent='Проверка источника и временного диапазона…';
                 analysisController?.abort();const run=new AbortController();analysisController=run;analysisKey=key;analysisFailed=false;spectralFrames=null;
                 spectralStatus.textContent='Анализ WAV… Cancel — отменить без изменений.';button.disabled=true;
                 spectrum.load(run.signal,{hopMs:Number(fields.spectrumHop.value),fftSize:Number(fields.spectrumFFT.value)}).then(frames=>{if(run.signal.aborted||controller.signal.aborted)return;spectralFrames=frames;updateSpectrum();}).catch(error=>{if(!run.signal.aborted&&!controller.signal.aborted){analysisFailed=true;spectralStatus.textContent=`Cannot analyse WAV: ${error.message}. Change analysis settings to retry.`;}});
             }
             if(!spectralFrames&&!analysisFailed)spectralStatus.textContent='Анализ WAV… Cancel — отменить без изменений.';
             if(!spectralFrames){button.disabled=true;return;}
+            const rangeInfo=dialog.querySelector('[data-spectrum-range]');
+            rangeInfo.textContent=spectralFrames.length?spectralFrames.map(f=>{
+                if(!Number.isFinite(f.sourceStart))return `Анализ: tick ${f.startTick}–${f.endTick}`;
+                const partial=f.analysedDuration<f.clipDuration-.02;
+                return `${f.sourceName} · исходный файл ${f.sourceDuration.toFixed(3)} s\nВнутри файла: ${f.sourceStart.toFixed(3)}–${f.sourceEnd.toFixed(3)} s · проанализировано ${f.analysedDuration.toFixed(3)} из ${f.clipDuration.toFixed(3)} s клипа${partial?' · ВНИМАНИЕ: только пересечение с MIDI-паттерном':''}\nНа таймлайне: ${f.timelineStart.toFixed(3)}–${f.timelineEnd.toFixed(3)} s`;
+            }).join('\n\n'):'Нет аудиоданных в выбранном диапазоне.';
             const valid=['threshold','minMs','gapMs','minKey','maxKey','releaseMargin','spectrumVoices','harmonicDb'].every(n=>fields[n].value!==''&&fields[n].validity.valid)&&Number(fields.minKey.value)<=Number(fields.maxKey.value);
             if(!valid){button.disabled=true;spectralStatus.textContent='Проверьте числа: нижняя нота не должна быть выше верхней.';return;}
             spectralNotes=spectrumNotes(spectralFrames,{mode:fields.spectrumMode.value,maxVoices:Number(fields.spectrumVoices.value),harmonicDb:Number(fields.harmonicDb.value),lengthTicks:spectrum.lengthTicks,threshold:Number(fields.threshold.value),releaseMargin:Number(fields.releaseMargin.value),minTicks:spectrum.msToTicks(Number(fields.minMs.value)),gapTicks:spectrum.msToTicks(Number(fields.gapMs.value)),minKey:Number(fields.minKey.value),maxKey:Number(fields.maxKey.value)});
             const low=Number(fields.minKey.value),high=Number(fields.maxKey.value),range=high-low+1;
             for(const frame of spectralFrames){if(!frame.image)continue;if(!spectrumImages.has(frame))spectrumImages.set(frame,frame.image.toDataURL());const image=document.createElementNS('http://www.w3.org/2000/svg','image');for(const [k,v] of Object.entries({x:frame.startTick/spectrum.lengthTicks*600,y:-(127-high)/range*120,width:(frame.endTick-frame.startTick)/spectrum.lengthTicks*600,height:128/range*120,opacity:.4,preserveAspectRatio:'none',href:spectrumImages.get(frame)}))image.setAttribute(k,v);svg.append(image);}
+            dialog.querySelector('[data-spectrum-time]').textContent='Время паттерна: '+Array.from({length:5},(_,i)=>{const tick=spectrum.lengthTicks*i/4;const frame=spectralFrames.find(f=>tick>=f.startTick&&tick<=f.endTick);return frame&&Number.isFinite(frame.timelineStart)?(frame.timelineStart+(tick-frame.startTick)/(frame.endTick-frame.startTick)*(frame.timelineEnd-frame.timelineStart)).toFixed(2)+' s':'tick '+Math.round(tick);}).join('  |  ');
             spectralNotes=variants.update(spectralNotes);spectralReady=!!spectralNotes.length;drawSpectralNotes();
             button.disabled=!spectralNotes.length;dialog.querySelector('[data-spectrum-play]').disabled=!spectralNotes.length||!preview;
             spectralStatus.textContent=`${spectralNotes.length} candidate notes · найдено нот · ${poly?`poly ≤ ${fields.spectrumVoices.value} voices/clip`:'mono'} · ${spectralFrames.reduce((sum,f)=>sum+f.pixels.length/128,0)} slices · step ≤ ${Math.max(...spectralFrames.map(f=>f.stepMs??Number(fields.spectrumHop.value)),0).toFixed(1)} ms · FFT ${fields.spectrumFFT.value}. Generate — применить; Cancel — закрыть без изменений. Одно Undo отменяет всю группу.`;
