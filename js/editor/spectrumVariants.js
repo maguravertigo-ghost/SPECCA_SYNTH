@@ -1,5 +1,5 @@
 export const SPECTRUM_SETTINGS=['spectrumMode','spectrumVoices','harmonicDb','spectrumHop','spectrumFFT','threshold','releaseMargin','minMs','gapMs','minKey','maxKey'];
-const bounds={spectrumVoices:[1,16],harmonicDb:[0,30],threshold:[1,100],releaseMargin:[0,40],minMs:[10,2000],gapMs:[0,500],minKey:[0,127],maxKey:[0,127]};
+const bounds={spectrumVoices:[1,16],harmonicDb:[0,30],threshold:[1,100],releaseMargin:[0,40],minMs:[1,2000],gapMs:[0,500],minKey:[0,127],maxKey:[0,127]};
 export function validateSpectrumSettings(value){
  const settings={};for(const name of SPECTRUM_SETTINGS){const v=value?.[name];if(name==='spectrumMode'){if(!['mono','poly'].includes(v))throw new Error('Invalid spectrum mode');settings[name]=v;}else if(name==='spectrumHop'||name==='spectrumFFT'){const n=Number(v);if(!(name==='spectrumHop'?[20,40,80,160]:[2048,4096,8192]).includes(n))throw new Error('Invalid FFT/hop');settings[name]=String(n);}else{const n=Number(v),[min,max]=bounds[name];if(v==null||v===''||!Number.isFinite(n)||n<min||n>max||(['spectrumVoices','harmonicDb','minMs','gapMs','minKey','maxKey'].includes(name)&&!Number.isInteger(n)))throw new Error('Invalid spectrum setting: '+name);settings[name]=String(n);}}
  if(Number(settings.minKey)>Number(settings.maxKey))throw new Error('Invalid pitch range');return settings;

@@ -34,8 +34,8 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
                     <input name="thresholdSlider" aria-label="Порог яркости на градиенте" type="range" min="1" max="100" step="0.1" value="65" style="display:block;width:100%;height:28px;accent-color:#ffe000;background:linear-gradient(to right,#090a0d,#574000,#ffe000);cursor:ew-resize">
                     <output data-threshold-readout></output>
                     <p class="muted">Перетащите круглый бегунок или щёлкните по шкале. ←/→ — точная настройка с клавиатуры. Влево — больше тихих нот и шума; вправо — только яркие полосы. Числовое поле и ползунок связаны. Порог относится к спектру до окрашивания, а не к цвету пикселя экрана.</p>
-                    <label class="arr-field"><span>Минимальная длина ноты · мс</span><input name="minMs" type="number" min="10" max="2000" step="1" value="100"></label>
-                    <p class="muted">Короче этого времени — отбросить как всплеск. Уменьшайте для быстрых коротких нот; повышайте, если много случайных точек.</p>
+                    <label class="arr-field"><span>Минимальная длина ноты · мс</span><input name="minMs" type="number" min="1" max="2000" step="1" value="100"></label>
+                    <p class="muted">От 1 мс. Короче этого времени — отбросить как всплеск. Это фильтр готовых кандидатов, не точность анализа: шаг FFT сейчас не меньше 20 мс. Уменьшайте для быстрых коротких нот; повышайте, если много случайных точек.</p>
                     <label class="arr-field"><span>Склеивать паузы до · мс</span><input name="gapMs" type="number" min="0" max="500" step="1" value="60"></label>
                     <p class="muted">Объединяет ту же высоту через короткий провал яркости. 0 — не склеивать. Снижайте, если повторные ноты сливаются.</p>
                     <label class="arr-field"><span>Нижняя нота · MIDI</span><input name="minKey" type="number" min="0" max="127" value="36"></label>

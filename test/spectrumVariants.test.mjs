@@ -9,3 +9,7 @@ test('spectrum variants validate complete settings and exact notes without silen
 test('pinned base stays exact; same-pitch overlap is not added, but later repeats and other voices remain candidates',()=>{
  const current=[{key:60,tick:120,dur:600,vel:80},{key:60,tick:480,dur:120,vel:80},{key:64,tick:0,dur:480,vel:80}];const result=spectrumLayers(base,current);assert.deepEqual(result.base,base);assert.equal(result.duplicates,1);assert.equal(result.additions.length,2);assert.equal(result.base[0].dur,480);assert.deepEqual(base,[{key:60,tick:0,dur:480,vel:90}]);
 });
+test('sub-10ms minimum duration is accepted in persistent spectrum settings',()=>{
+ for(const minMs of ['1','5','9','10'])assert.equal(validateSpectrumSettings({...settings,minMs}).minMs,minMs);
+ for(const minMs of ['0','-1','0.5','2001'])assert.throws(()=>validateSpectrumSettings({...settings,minMs}));
+});
