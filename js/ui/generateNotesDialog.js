@@ -47,8 +47,8 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
                     <p class="muted">0 — начало и конец по одному порогу, как раньше. Например: порог 65%, допуск 8 → начало от 65%, продолжение до 57%. Помогает сохранить затухание; слишком большой допуск удлиняет шумовые хвосты. Более яркая другая высота по-прежнему начинает новую ноту.</p>
                     </details>
                     <p class="muted">Предпросмотр кандидатов: по горизонтали время паттерна, по вертикали высота. Это ещё не изменения проекта.</p>
-                    <output data-spectrum-range style="display:block;white-space:pre-wrap;user-select:text"></output><svg data-spectrum-preview viewBox="0 0 600 120" role="img" aria-label="Предпросмотр распознанных нот" style="display:block;width:100%;height:120px;background:#090a0d"></svg>
-                    <output data-spectrum-time style="display:block;white-space:pre-wrap"></output><div class="pattern-preview-controls" data-spectrum-controls><button type="button" class="btn" data-spectrum-play>▶ Preview notes</button><button type="button" class="btn" data-spectrum-stop>■ Stop</button></div><p class="muted" data-spectrum-legend>Yellow: spectrum. Mint: candidate notes. Preview plays candidates with the current instrument, not the WAV.</p><output data-spectrum-status role="status"></output>
+                    <output data-spectrum-range style="display:block;white-space:pre-wrap;user-select:text"></output><svg data-spectrum-preview preserveAspectRatio="none" viewBox="0 0 600 120" role="img" aria-label="Предпросмотр распознанных нот" style="display:block;width:100%;height:120px;background:#090a0d"></svg>
+                    <output data-spectrum-time style="display:block;white-space:pre-wrap"></output><div class="pattern-preview-controls" data-spectrum-controls><button type="button" class="btn" data-spectrum-all-pitches>Весь регистр 0–127</button><button type="button" class="btn" data-spectrum-play>▶ Preview notes</button><button type="button" class="btn" data-spectrum-stop>■ Stop</button></div><p class="muted" data-spectrum-legend>Yellow: spectrum. Mint: candidate notes. Preview plays candidates with the current instrument, not the WAV.</p><output data-spectrum-status role="status"></output>
                 </fieldset>
                 <fieldset class="generator-library" data-library hidden><legend>Pattern library</legend>
                     <label class="arr-field"><span>Collection</span><select name="collection" aria-label="Phrase collection"></select></label>
@@ -101,7 +101,7 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
         const emptyLocalButtons=settings.querySelector('[data-local-melody] .pattern-preview-controls');
         if(emptyLocalButtons&&!emptyLocalButtons.children.length)emptyLocalButtons.remove();
         dockPreview('library',['[data-note-preview]','.generator-library .pattern-preview-controls','[data-preview-status]','[data-phrase-info]']);
-        dockPreview('spectrum',['[data-spectrum-preview]','[data-spectrum-controls]','[data-spectrum-legend]','[data-spectrum-status]']);
+        dockPreview('spectrum',['[data-spectrum-range]','[data-spectrum-preview]','[data-spectrum-time]','[data-spectrum-controls]','[data-spectrum-legend]','[data-spectrum-status]']);
         const rulesPreview=document.createElement('section');rulesPreview.dataset.generatorPreview='rules';previewPane.append(rulesPreview);previewSections.push(rulesPreview);
         const patternContext=localContext??{lengthTicks:1920,ticksPerBar:1920,stepsPerBar:16};
         const rulesPanel=mountRulesMelodyPanel({dialog,context:patternContext,preview,isDrum});
@@ -121,7 +121,6 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
         if (sections.some(([, value]) => defaults.section === value)) fields.section.value = defaults.section;
         let spectralReady=false,spectralFrames=null,spectralNotes=[],analysisKey=null,analysisController=null,analysisFailed=false;
         const controller=new AbortController(),spectralStatus=dialog.querySelector('[data-spectrum-status]');
-        const spectrumImages=new WeakMap();
         const spectrumNumeric=[...dialog.querySelectorAll('[data-spectrum] input[type=number]')];
         for(const input of spectrumNumeric){
             const controls=document.createElement('div');controls.className='spectrum-number-controls';
@@ -134,6 +133,7 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
         }
         const spectrumPlayer=createNotePreview({prepare:()=>preview?.prepare?.(),startVoice:(...args)=>preview.startVoice(...args),silence:()=>preview?.silence?.(),onState:(state,error)=>{if(state==='error')spectralStatus.textContent=`Preview failed: ${error.message}`;}});
         dialog.querySelector('[data-spectrum-play]').onclick=()=>{variants.recent();if(preview&&spectralNotes.length)spectrumPlayer.play(spectralNotes,{lengthTicks:spectrum.lengthTicks,timeDivision:preview.timeDivision,bpm:preview.bpm});};
+        dialog.querySelector('[data-spectrum-all-pitches]').onclick=()=>{fields.minKey.value=0;fields.maxKey.value=127;fields.minKey.dispatchEvent(new Event('input',{bubbles:true}));};
         dialog.querySelector('[data-spectrum-stop]').onclick=()=>spectrumPlayer.stop();
         function drawSpectralNotes(){
             const svg=dialog.querySelector('[data-spectrum-preview]');svg.querySelectorAll('[data-spectrum-note]').forEach(n=>n.remove());
@@ -179,11 +179,20 @@ export async function chooseGeneratedNotes({ isDrum, hasNotes, defaults = {}, pr
             if(!valid){button.disabled=true;spectralStatus.textContent='Проверьте числа: нижняя нота не должна быть выше верхней.';return;}
             spectralNotes=spectrumNotes(spectralFrames,{mode:fields.spectrumMode.value,maxVoices:Number(fields.spectrumVoices.value),harmonicDb:Number(fields.harmonicDb.value),lengthTicks:spectrum.lengthTicks,threshold:Number(fields.threshold.value),releaseMargin:Number(fields.releaseMargin.value),minTicks:spectrum.msToTicks(Number(fields.minMs.value)),gapTicks:spectrum.msToTicks(Number(fields.gapMs.value)),minKey:Number(fields.minKey.value),maxKey:Number(fields.maxKey.value)});
             const low=Number(fields.minKey.value),high=Number(fields.maxKey.value),range=high-low+1;
-            for(const frame of spectralFrames){if(!frame.image)continue;if(!spectrumImages.has(frame))spectrumImages.set(frame,frame.image.toDataURL());const image=document.createElementNS('http://www.w3.org/2000/svg','image');for(const [k,v] of Object.entries({x:frame.startTick/spectrum.lengthTicks*600,y:-(127-high)/range*120,width:(frame.endTick-frame.startTick)/spectrum.lengthTicks*600,height:128/range*120,opacity:.4,preserveAspectRatio:'none',href:spectrumImages.get(frame)}))image.setAttribute(k,v);svg.append(image);}
+            for(const frame of spectralFrames){
+                if(!frame.image)continue;
+                // Crop in raster coordinates rather than relying on oversized SVG images
+                // extending outside the viewport. Each row is one MIDI pitch, high to low.
+                const crop=document.createElement('canvas');crop.width=frame.image.width;crop.height=range;
+                crop.getContext('2d').drawImage(frame.image,0,127-high,frame.image.width,range,0,0,crop.width,range);
+                const image=document.createElementNS('http://www.w3.org/2000/svg','image');
+                for(const [k,v] of Object.entries({x:frame.startTick/spectrum.lengthTicks*600,y:0,width:(frame.endTick-frame.startTick)/spectrum.lengthTicks*600,height:120,opacity:.65,preserveAspectRatio:'none',href:crop.toDataURL()}))image.setAttribute(k,v);
+                svg.append(image);
+            }
             dialog.querySelector('[data-spectrum-time]').textContent='Время паттерна: '+Array.from({length:5},(_,i)=>{const tick=spectrum.lengthTicks*i/4;const frame=spectralFrames.find(f=>tick>=f.startTick&&tick<=f.endTick);return frame&&Number.isFinite(frame.timelineStart)?(frame.timelineStart+(tick-frame.startTick)/(frame.endTick-frame.startTick)*(frame.timelineEnd-frame.timelineStart)).toFixed(2)+' s':'tick '+Math.round(tick);}).join('  |  ');
             spectralNotes=variants.update(spectralNotes);spectralReady=!!spectralNotes.length;drawSpectralNotes();
             button.disabled=!spectralNotes.length;dialog.querySelector('[data-spectrum-play]').disabled=!spectralNotes.length||!preview;
-            spectralStatus.textContent=`${spectralNotes.length} candidate notes · найдено нот · ${poly?`poly ≤ ${fields.spectrumVoices.value} voices/clip`:'mono'} · ${spectralFrames.reduce((sum,f)=>sum+f.pixels.length/128,0)} slices · step ≤ ${Math.max(...spectralFrames.map(f=>f.stepMs??Number(fields.spectrumHop.value)),0).toFixed(1)} ms · FFT ${fields.spectrumFFT.value}. Generate — применить; Cancel — закрыть без изменений. Одно Undo отменяет всю группу.`;
+            spectralStatus.textContent=`${spectralNotes.length} candidate notes · найдено нот · ${poly?`poly ≤ ${fields.spectrumVoices.value} voices/clip`:'mono'} · ${spectralFrames.reduce((sum,f)=>sum+f.pixels.length/128,0)} slices · step ≤ ${Math.max(...spectralFrames.map(f=>f.stepMs??Number(fields.spectrumHop.value)),0).toFixed(1)} ms · FFT ${fields.spectrumFFT.value} · MIDI ${fields.minKey.value}–${fields.maxKey.value} · порог ${fields.threshold.value}%. ${spectralNotes.length?'':'Нет кандидатов: проверьте регистр, порог и минимальную длину. '}Generate — применить; Cancel — закрыть без изменений. Одно Undo отменяет всю группу.`;
         }
         fields.thresholdSlider.addEventListener('input',()=>{fields.threshold.value=fields.thresholdSlider.value;fields.threshold.dispatchEvent(new Event('input',{bubbles:true}));});
         for(const name of ['threshold','minMs','gapMs','minKey','maxKey','releaseMargin','spectrumVoices','harmonicDb'])fields[name].addEventListener('input',updateSpectrum);
