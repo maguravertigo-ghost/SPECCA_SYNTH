@@ -1156,7 +1156,11 @@ export function mountPianoRoll(rootEl, opts = {}) {
         notes.disabled = !pattern;
         if (notes.value !== (pattern?.comment ?? '')) notes.value = pattern?.comment ?? '';
         $('#prBarsField').hidden = !pattern;
-        $('#prPatternBars').value = pattern ? String(Math.ceil(pattern.lengthTicks / getSeq().ticksPerBar)) : '';
+        const lengthInput=$('#prPatternBars');
+        if(document.activeElement!==lengthInput||lengthInput.dataset.patternId!==pattern?.id)lengthInput.value=pattern?String(Math.ceil(pattern.lengthTicks/getSeq().ticksPerBar)):'';
+        lengthInput.dataset.patternId=pattern?.id??'';
+        const resizeBounds=pattern?getSeq().patternResizeBounds(pattern.id):null;
+        lengthInput.title=resizeBounds?`1–1024 bars · minimum with notes: ${resizeBounds.minBars} · room before next clip (all copies): ${resizeBounds.maxBars} bars`:'';
         const patterns = getSeq()?.patterns.filter(p => p.channel === state.channel) ?? [];
         $('#prPatternField').hidden = !patterns.length;
         $('#prNewPattern').disabled = !channel;
@@ -1289,7 +1293,9 @@ export function mountPianoRoll(rootEl, opts = {}) {
             status.textContent = `${pattern.name} · ${barsInput.value} bar(s)`;
         } catch (error) {
             barsInput.value = String(Math.ceil(pattern.lengthTicks / seq.ticksPerBar));
-            status.textContent = error.message;
+            const limits=seq.patternResizeBounds(pattern.id);
+            status.textContent = error.message+(limits&&limits.maxBars<1024?` Свободно до следующего клипа: ${limits.maxBars} баров (проверены все копии). Передвиньте следующий клип или редактируйте отдельный паттерн.`:'');
+            barsInput.title=status.textContent;
         }
     });
     $('#prCommentText').addEventListener('input', event => {

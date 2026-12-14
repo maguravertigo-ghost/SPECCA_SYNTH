@@ -67,3 +67,16 @@ test('comment clips save with the project but do not alter any MIDI event or dur
     assert.equal(midi(writePatternMIDI(restored, cue.id)).tracks.flatMap(t => t.events).filter(e => (e.statusByte & 0xf0) === 0x90).length, 0);
     assert.equal(restored.flatten().filter(e => e.type === 'on').length, 1);
 });
+
+test('pattern length is not capped at 40 bars; only occupied lane bounds expansion',()=>{
+ const seq=new Sequence();const bar=seq.ticksPerBar;
+ const a=seq.addPattern({lengthTicks:bar});
+ assert.equal(seq.resizePattern(a.id,400),true);
+ assert.equal(a.lengthTicks,400*bar);
+ assert.equal(seq.resizePattern(a.id,1024),true);
+ assert.equal(seq.resizePattern(a.id,1),true);
+ const next=seq.addPattern({lengthTicks:bar});seq.placePattern(a.id,0);seq.placePattern(next.id,40*bar);
+ assert.equal(seq.resizePattern(a.id,40),true);
+ assert.throws(()=>seq.resizePattern(a.id,41),/overlap/);
+ assert.equal(a.lengthTicks,40*bar);
+});
