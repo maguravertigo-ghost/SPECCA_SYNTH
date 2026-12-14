@@ -784,3 +784,22 @@ rescale the spectrum or move surviving notes. Independent time/pitch zoom button
 wheel time zoom (Alt+wheel for pitch), drag panning, two navigation sliders and Fit
 control the view without rerunning FFT or changing generated notes. The full
 register background remains available for comparison while filtering candidates.
+
+### Experimental source timing grid (v1.58.0)
+In Piano Roll, **Сетка источника** opens a per-pattern timing aid. **Оценить /
+Пересчитать** estimates a regular interval and phase from distinct note onsets
+(at least four), independent of the project grid. Missing notes, multiple voices,
+swing and tempo changes can give ambiguous or wrong results; coherence is not a
+probability of correct tempo. This first version does not analyse WAV attacks,
+detect a time signature/downbeat, or build a variable-tempo map.
+
+Adjust interval/offset in project ticks (the dialog states ticks per quarter),
+or halve/double the interval. Apply stores it in the pattern/project without
+moving notes or changing project tempo. SG shows/hides lemon-yellow lines on a
+smoky overlay. A separate snapping checkbox enables source-grid snapping for
+mouse creation/movement/end resizing; Alt bypasses it. Group movement preserves
+relative timing, aligning the first dragged reference note. Keyboard editing,
+recording and clipboard placement retain their existing behaviour. Hiding the
+grid does not disable snapping: **SG · Snap** indicates it remains active.
+Clear removes only the source grid, not any notes. Cancel discards dialog edits;
+Clear is an immediate project edit and supports the usual Undo.

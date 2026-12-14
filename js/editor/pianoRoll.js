@@ -1,3 +1,5 @@
+import {validSourceGrid,sourceGridSnap,sourceGridLines} from './sourceGrid.js';
+import {editSourceGrid} from '../ui/sourceGrid.js';
 import {melodyHarmonySources} from './melodyHarmony.js';
 import {patternOptions} from './patternNames.js';
 import {buildGhostSpectrogram} from '../ui/ghostSpectrogram.js';
@@ -107,7 +109,7 @@ export function mountPianoRoll(rootEl, opts = {}) {
                 <button id="prEndBtn" class="pr-t-btn" type="button" aria-label="To end" title="To end"><span class="material-icon" aria-hidden="true">skip_next</span></button>
                 <button aria-label="Loop" id="prLoopBtn" class="pr-t-btn active" type="button" title="Loop"><span class="material-icon" aria-hidden="true">repeat</span></button>
                 <span class="pr-sep"></span>
-                <label class="pr-num" title="Alt temporarily bypasses snap"><span>Snap</span>
+                <button id="prSourceGrid" class="pr-t-btn" type="button" title="Source timing grid settings">Сетка источника</button><button id="prSourceGridShow" class="pr-t-btn" type="button" title="Show / hide source grid">SG</button><label class="pr-num" title="Alt temporarily bypasses snap"><span>Snap</span>
                     <select id="prSnap"><option value="grid">Grid</option><option value="third">⅓ step</option><option value="free">Free</option></select>
                 </label>
                 <span class="pr-dur-label">Dur:</span>
@@ -208,6 +210,8 @@ export function mountPianoRoll(rootEl, opts = {}) {
 
     };
     $('#prGhost').addEventListener('click',()=>{ghostEnabled=!ghostEnabled;updateGhost();$('#prEditStatus').textContent=ghostLayer.message??'Ghost off';});
+    $('#prSourceGrid').onclick=()=>{const p=getPattern();if(p)editSourceGrid(p,getTimeDiv(),()=>{dirty=true;onEdit?.();});};
+    $('#prSourceGridShow').onclick=()=>{const p=getPattern();if(!validSourceGrid(p?.sourceGrid)){if(p)editSourceGrid(p,getTimeDiv(),()=>{dirty=true;onEdit?.();});return;}p.sourceGrid.visible=p.sourceGrid.visible===false;dirty=true;onEdit?.();};
     const getTimeDiv = () => getSeq()?.timeDivision || 480;
     const snapQuantum = (altKey = false) => {
         const mode = altKey ? 'free' : $('#prSnap').value;
@@ -379,6 +383,16 @@ export function mountPianoRoll(rootEl, opts = {}) {
             ctx.save();ctx.globalAlpha=.9;ctx.imageSmoothingEnabled=false;
             const top=ps[0],bottom=ps[ps.length-1];
             for(const {image,startTick,endTick} of ghostImages){const x=stepToX(startTick/stepTicks()),right=stepToX(endTick/stepTicks());ctx.drawImage(image,0,127-top,image.width,top-bottom+1,x,rowToY(0),right-x,(top-bottom+1)*ROW_H);}
+            ctx.restore();
+        }
+        const sourceGrid=getPattern()?.sourceGrid;
+        $('#prSourceGridShow').classList.toggle('active',validSourceGrid(sourceGrid)&&sourceGrid.visible!==false);
+        $('#prSourceGridShow').textContent=validSourceGrid(sourceGrid)&&sourceGrid.snap?'SG · Snap':'SG';
+        $('#prSourceGridShow').title='Show / hide source grid. '+(validSourceGrid(sourceGrid)&&sourceGrid.snap?'Source snapping remains ON (settings → disable).':'Source snapping OFF.');
+        if(validSourceGrid(sourceGrid)&&sourceGrid.visible!==false){
+            ctx.save();ctx.fillStyle='rgba(94,94,70,.20)';ctx.fillRect(LABEL_W,HEADER_H,w-LABEL_W,h-HEADER_H);
+            ctx.beginPath();ctx.rect(LABEL_W,HEADER_H,w-LABEL_W,h-HEADER_H);ctx.clip();
+            for(const tick of sourceGridLines(sourceGrid,firstStep*stepTicks(),lastStep*stepTicks(),Math.max(1,Math.floor((w-LABEL_W)/5)))){const x=stepToX(tick/stepTicks());ctx.strokeStyle='#efff79';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(x,HEADER_H);ctx.lineTo(x,h);ctx.stroke();}
             ctx.restore();
         }
         // Reference notes are drawn first, never hit-tested, selected or exported.
@@ -593,20 +607,23 @@ export function mountPianoRoll(rootEl, opts = {}) {
         return null;
     };
 
-    const addNote = (step, key) => {
+    const addNote = (step, key, rawTick=step*stepTicks(), altKey=false) => {
         if (step < 0 || step >= totalSteps()) return null;
         if (findNoteAt(step, key)) return null;
         const seq = getSeq();
         const p = getPattern();
         if (!seq || !p) return null;
-        const dur = Math.min(durTicks(), loopTicks() - step * stepTicks());
+        const grid=p.sourceGrid;
+        const tick=validSourceGrid(grid)&&grid.snap&&!altKey?Math.max(0,sourceGridSnap(rawTick,grid)):step*stepTicks();
+        if(tick>=loopTicks()||p.notes.some(n=>n.key===key&&tick>=n.tick&&tick<n.tick+n.dur))return null;
+        const dur = Math.min(durTicks(), loopTicks() - tick);
         if (dur <= 0) return null;
         p.notes = p.notes || [];
         const note = {
             track: getChannel(),
             key,
             vel: 100,
-            tick: step * stepTicks(),
+            tick,
             dur,
         };
         p.notes.push(note);
@@ -904,7 +921,7 @@ export function mountPianoRoll(rootEl, opts = {}) {
 
         // ---------- LMB на пустом: добавить ноту + начать paint-drag ----------
         state.selection.clear();
-        addNote(hit.step, hit.key);
+        addNote(hit.step, hit.key,(mx-LABEL_W+state.scrollX)/cellW()*stepTicks(),e.altKey);
         state.drag = { mode: 'paint', lastStep: hit.step, lastKey: hit.key };
     };
 
@@ -943,7 +960,8 @@ export function mountPianoRoll(rootEl, opts = {}) {
         if (d.mode === 'move' && d.orig) {
             const stepT = stepTicks();
             const L = layer();
-            const deltaTick = snapDelta((mx - d.startX) / cellW() * stepT, e.altKey);
+            const grid=getPattern()?.sourceGrid,rawDelta=(mx-d.startX)/cellW()*stepT;
+            const deltaTick=validSourceGrid(grid)&&grid.snap&&!e.altKey?sourceGridSnap(d.orig[0].tick+rawDelta,grid)-d.orig[0].tick:snapDelta(rawDelta,e.altKey);
             const dyPitch = -Math.round((my - d.startY) / ROW_H);
 
             let minTick = Infinity, maxEndTick = -Infinity, minKey = Infinity, maxKey = -Infinity;
@@ -967,7 +985,8 @@ export function mountPianoRoll(rootEl, opts = {}) {
 
         // Resize
         if (d.mode === 'resize') {
-            const delta = snapDelta((mx - d.startX) / cellW() * stepTicks(), e.altKey);
+            const grid=getPattern()?.sourceGrid,rawDelta=(mx-d.startX)/cellW()*stepTicks();
+            const delta=validSourceGrid(grid)&&grid.snap&&!e.altKey?sourceGridSnap(d.note.tick+d.origDur+rawDelta,grid)-d.note.tick-d.origDur:snapDelta(rawDelta,e.altKey);
             d.note.dur = Math.max(1, Math.min(loopTicks() - d.note.tick, d.origDur + delta));
             d.moved = true;
             dirty = true;
@@ -1000,7 +1019,7 @@ export function mountPianoRoll(rootEl, opts = {}) {
             d.lastStep = step;
             d.lastKey  = row;
             const key = ps[row];
-            if (!findNoteAt(step, key)) addNote(step, key);
+            if (!findNoteAt(step, key)) addNote(step, key,(mx-LABEL_W+state.scrollX)/cellW()*stepTicks(),e.altKey);
         }
     };
 
