@@ -1,0 +1,7 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createLocalSeedHistory} from '../js/ui/localSeedHistory.js';
+const memory=()=>{let value;return {getItem:()=>value,setItem:(_,v)=>{value=v;}};};
+test('recent seeds preserve exact pasted text, deduplicate and cap at ten',()=>{const h=createLocalSeedHistory(memory());for(let i=0;i<12;i++)h.remember(String(i));assert.equal(h.recent.length,10);h.remember('5');assert.equal(h.recent[0],'5');assert.equal(h.recent.length,10);h.remember('my text seed');assert.equal(h.recent[0],'my text seed');h.remember('');h.remember(' '.repeat(3));h.remember('x'.repeat(81));assert.equal(h.recent[0],'my text seed');});
+test('pin and recent list survive new instances; unpin preserves history',()=>{const s=memory(),h=createLocalSeedHistory(s);h.remember('001');h.pin('001');const next=createLocalSeedHistory(s);assert.equal(next.pinned,'001');assert.deepEqual(next.recent,['001']);next.pin(null);assert.equal(createLocalSeedHistory(s).pinned,null);assert.deepEqual(next.recent,['001']);});
+test('unavailable/corrupt storage is safe and loaded history is validated',()=>{for(const s of [undefined,{getItem(){throw Error();},setItem(){throw Error();}},{getItem:()=>'{',setItem(){}}]){const h=createLocalSeedHistory(s);h.remember('abc');h.pin('abc');assert.equal(h.pinned,'abc');}const h=createLocalSeedHistory({getItem:()=>JSON.stringify({recent:['a','a',null,4,'b'],pinned:12})});assert.deepEqual(h.recent,['a','b']);assert.equal(h.pinned,null);});
