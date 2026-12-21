@@ -803,3 +803,17 @@ recording and clipboard placement retain their existing behaviour. Hiding the
 grid does not disable snapping: **SG · Snap** indicates it remains active.
 Clear removes only the source grid, not any notes. Cancel discards dialog edits;
 Clear is an immediate project edit and supports the usual Undo.
+
+### Channel sound buttons and pattern splitting (v1.58.1)
+Arranger sound circles now sit in square 32×32 button targets and respond
+immediately. Space/Enter work when the button is focused. The old delayed
+single/double-click gesture is replaced by Shift+click to apply the newly toggled
+sound state to all channels; ordinary double clicks are two ordinary toggles.
+
+Piano Roll **Разбить паттерн** asks for 2–64 equal parts, keeps the original and
+adds independent definitions immediately after it in the pattern list. No clips
+are placed or replaced in the arranger. Crossing notes are split at boundaries;
+source timing grid offsets are translated for each part. Each part must contain
+an integer number of ticks (not necessarily whole bars). Patterns with automation
+are currently rejected explicitly to avoid losing their envelopes. The creation
+is one project edit and can be undone using the existing Undo workflow.

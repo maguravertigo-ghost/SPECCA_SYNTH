@@ -1,3 +1,4 @@
+import {splitPatternCopies} from './splitPattern.js';
 import {validSourceGrid,sourceGridSnap,sourceGridLines} from './sourceGrid.js';
 import {editSourceGrid} from '../ui/sourceGrid.js';
 import {melodyHarmonySources} from './melodyHarmony.js';
@@ -21,7 +22,7 @@ import { choosePitchFix } from '../ui/fixNotesDialog.js';
 import { getInstrumentLabel, mountInstrumentFields } from '../ui/instrumentFields.js';
 import { chooseGeneratedNotes } from '../ui/generateNotesDialog.js';
 import { generatePatternNotes, withoutNoteConflicts } from './noteGenerator.js';
-import { confirmAction } from '../ui/dialogs.js';
+import { confirmAction, askName } from '../ui/dialogs.js';
 import { instrumentTooltip } from './instruments.js';
 import { log } from '../core/log.js';
 import { copyNotes, planPaste } from './noteClipboard.js';
@@ -109,7 +110,7 @@ export function mountPianoRoll(rootEl, opts = {}) {
                 <button id="prEndBtn" class="pr-t-btn" type="button" aria-label="To end" title="To end"><span class="material-icon" aria-hidden="true">skip_next</span></button>
                 <button aria-label="Loop" id="prLoopBtn" class="pr-t-btn active" type="button" title="Loop"><span class="material-icon" aria-hidden="true">repeat</span></button>
                 <span class="pr-sep"></span>
-                <button id="prSourceGrid" class="pr-t-btn" type="button" title="Source timing grid settings">Сетка источника</button><button id="prSourceGridShow" class="pr-t-btn" type="button" title="Show / hide source grid">SG</button><label class="pr-num" title="Alt temporarily bypasses snap"><span>Snap</span>
+                <button id="prSplitPattern" class="pr-t-btn" type="button" title="Keep original and create equal parts">Разбить паттерн</button><button id="prSourceGrid" class="pr-t-btn" type="button" title="Source timing grid settings">Сетка источника</button><button id="prSourceGridShow" class="pr-t-btn" type="button" title="Show / hide source grid">SG</button><label class="pr-num" title="Alt temporarily bypasses snap"><span>Snap</span>
                     <select id="prSnap"><option value="grid">Grid</option><option value="third">⅓ step</option><option value="free">Free</option></select>
                 </label>
                 <span class="pr-dur-label">Dur:</span>
@@ -210,6 +211,12 @@ export function mountPianoRoll(rootEl, opts = {}) {
 
     };
     $('#prGhost').addEventListener('click',()=>{ghostEnabled=!ghostEnabled;updateGhost();$('#prEditStatus').textContent=ghostLayer.message??'Ghost off';});
+    $('#prSplitPattern').onclick=async()=>{
+        const seq=getSeq(),pattern=getPattern();if(!pattern)return;
+        const answer=await askName('Разбить паттерн','На сколько равных частей (2–64)? Оригинал сохраняется, части добавятся в список.','3');
+        if(answer===null||getSeq()!==seq||getPattern()!==pattern)return;
+        try{const parts=splitPatternCopies(seq,pattern.id,Number(answer));refreshHeader();onEdit?.();$('#prEditStatus').textContent=`Создано частей: ${parts.length}. Оригинал сохранён; новые части не размещены в аранжировке.`;}catch(e){$('#prEditStatus').textContent=e.message;}
+    };
     $('#prSourceGrid').onclick=()=>{const p=getPattern();if(p)editSourceGrid(p,getTimeDiv(),()=>{dirty=true;onEdit?.();});};
     $('#prSourceGridShow').onclick=()=>{const p=getPattern();if(!validSourceGrid(p?.sourceGrid)){if(p)editSourceGrid(p,getTimeDiv(),()=>{dirty=true;onEdit?.();});return;}p.sourceGrid.visible=p.sourceGrid.visible===false;dirty=true;onEdit?.();};
     const getTimeDiv = () => getSeq()?.timeDivision || 480;

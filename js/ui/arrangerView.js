@@ -134,7 +134,6 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
     let audioFollower=null,selectedMarker=null,audioDrag=null,relinkChannel=null;
     let rafId = 0;
     let dirty = true;
-    let muteTimer = null;
     let playbackRequest = 0;
     let loadedSequence = null;
     let loading = false;
@@ -394,9 +393,7 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
             const comment = ch.kind === 'comment';
             html += `<div class="arr-row${comment ? ' arr-comment-row' : ''}" data-channel="${i}">`;
             html += `  <div class="arr-chan" data-channel="${i}" style="width:${CHAN_W}px" role="button" tabindex="0" title="${escapeHtml(channelTooltip(i,catalog))}">`;
-            if (!comment) html += `    <span class="arr-dot" data-channel="${i}"
-                            style="background:${muted ? 'transparent' : '#1a7f37'};
-                                   border-color:${muted ? '#666' : '#1a7f37'};"></span>`;
+            if (!comment) html += `    <button type="button" class="arr-mute-hit" data-channel="${i}" aria-label="Channel ${i+1} sound" aria-pressed="${!muted}" title="Click: sound on/off · Shift+click: apply to all channels"><span class="arr-dot" style="background:${muted?'transparent':'#1a7f37'};border-color:${muted?'#666':'#1a7f37'}"></span></button>`;
             html += `    <div class="arr-chan-info">`;
             html += `      <div class="arr-chan-name">${escapeHtml(ch.name || ('Ch ' + (i + 1)))}</div>`;
             html += `      <div class="arr-chan-pat">${escapeHtml(comment ? 'Comment' : ch.kind==='audio' ? ch.nsfSource?.voice==='dpcm'?'DPCM audio · sampled layer':'WAV audio · original speed' : instrumentLabel(ch, catalog))}</div>`;
@@ -520,31 +517,17 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
             });
         });
 
-        // Mute dot — single toggle, double toggle-all
-        rootEl.querySelectorAll('.arr-dot').forEach(dot => {
-            dot.addEventListener('click', (e) => {
-                e.stopPropagation();
-                if (muteTimer) { clearTimeout(muteTimer); muteTimer = null; return; }
-                muteTimer = setTimeout(() => {
-                    muteTimer = null;
-                    const ch = Number(dot.dataset.channel);
-                    toggleMuteChannel(ch);
-                    onEdit?.(); markDirty();
-                }, 220);
-            });
-            dot.addEventListener('dblclick', (e) => {
-                e.stopPropagation();
-                if (muteTimer) { clearTimeout(muteTimer); muteTimer = null; }
-                const ch = Number(dot.dataset.channel);
-                const s = getSeq();
-                const target = s.channels.find(c => c.channel === ch);
-                const targetState = !!target?.muted;
-                s.channels.forEach(c => {
-                    if (c.created === false || c.kind === 'comment') return;
-                    c.muted = targetState;    // копируем состояние этой точки на все
-                    applyChannel(c.channel);
-                });
-                onEdit?.(); markDirty();
+        // Immediate square hit target; no single/double-click timer cancellation.
+        rootEl.querySelectorAll('.arr-mute-hit').forEach(button=>{
+            button.addEventListener('pointerdown',e=>e.stopPropagation());
+            button.addEventListener('keydown',e=>e.stopPropagation());
+            button.addEventListener('dblclick',e=>{e.preventDefault();e.stopPropagation();});
+            button.addEventListener('click',e=>{
+                e.stopPropagation();const ch=Number(button.dataset.channel),song=getSeq();
+                toggleMuteChannel(ch);
+                if(e.shiftKey){const muted=!!song.channels.find(c=>c.channel===ch)?.muted;for(const c of song.channels){if(c.created===false||c.kind==='comment')continue;c.muted=muted;applyChannel(c.channel);}}
+                for(const target of rootEl.querySelectorAll('.arr-mute-hit')){const c=song.channels.find(c=>c.channel===Number(target.dataset.channel));if(!c)continue;target.setAttribute('aria-pressed',String(!c.muted));const dot=target.querySelector('.arr-dot');dot.style.background=c.muted?'transparent':'#1a7f37';dot.style.borderColor=c.muted?'#666':'#1a7f37';}
+                onEdit?.();markDirty();
             });
         });
 
@@ -1306,7 +1289,6 @@ export function mountArranger(rootEl, { getSequence, getChannelPattern, onSelect
             window.removeEventListener('pointermove', onWindowPointerMove);
             window.removeEventListener('pointerup', onWindowPointerUp);
             window.removeEventListener('pointercancel', onWindowPointerUp);
-            if (muteTimer) clearTimeout(muteTimer);
         },
     };
 }
