@@ -12,3 +12,14 @@ test('split rejects bad counts, unequal tick sizes and automation transactionall
  const s=new Sequence(),p=s.addPattern({lengthTicks:100});for(const n of [0,1,65,2.5,3,NaN])assert.throws(()=>splitPatternCopies(s,p.id,n));assert.equal(s.patterns.length,1);
  p.automation={fade:{points:[{x:0,y:1}]}};assert.throws(()=>splitPatternCopies(s,p.id,2),/автоматизацию/);assert.equal(s.patterns.length,1);
 });
+test('apply replaces only chosen placement with contiguous parts and keeps source',()=>{
+ const s=new Sequence(),p=s.addPattern({lengthTicks:11520});const first=s.placePattern(p.id,1920),other=s.placePattern(p.id,24000);
+ const parts=splitPatternCopies(s,p.id,3,{placementId:first.id});
+ assert.equal(s.getPattern(p.id),p);assert.equal(s.arrangement.length,4);
+ assert.deepEqual(s.arrangement.slice(0,3).map(c=>[c.patternId,c.startTick]),parts.map((p,i)=>[p.id,1920+i*3840]));
+ assert.deepEqual(s.arrangement[3],other);assert.ok(!s.arrangement.some(c=>c.id===first.id));
+});
+test('invalid placement leaves original definitions and placements intact',()=>{
+ const s=new Sequence(),p=s.addPattern({lengthTicks:600});s.placePattern(p.id,0);const before=s.toJSON();
+ assert.throws(()=>splitPatternCopies(s,p.id,3,{placementId:'missing'}));assert.equal(s.toJSON(),before);
+});

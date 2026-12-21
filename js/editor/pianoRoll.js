@@ -1,3 +1,4 @@
+import {choosePatternSplit} from '../ui/splitPatternDialog.js';
 import {splitPatternCopies} from './splitPattern.js';
 import {validSourceGrid,sourceGridSnap,sourceGridLines} from './sourceGrid.js';
 import {editSourceGrid} from '../ui/sourceGrid.js';
@@ -22,7 +23,7 @@ import { choosePitchFix } from '../ui/fixNotesDialog.js';
 import { getInstrumentLabel, mountInstrumentFields } from '../ui/instrumentFields.js';
 import { chooseGeneratedNotes } from '../ui/generateNotesDialog.js';
 import { generatePatternNotes, withoutNoteConflicts } from './noteGenerator.js';
-import { confirmAction, askName } from '../ui/dialogs.js';
+import { confirmAction } from '../ui/dialogs.js';
 import { instrumentTooltip } from './instruments.js';
 import { log } from '../core/log.js';
 import { copyNotes, planPaste } from './noteClipboard.js';
@@ -213,9 +214,17 @@ export function mountPianoRoll(rootEl, opts = {}) {
     $('#prGhost').addEventListener('click',()=>{ghostEnabled=!ghostEnabled;updateGhost();$('#prEditStatus').textContent=ghostLayer.message??'Ghost off';});
     $('#prSplitPattern').onclick=async()=>{
         const seq=getSeq(),pattern=getPattern();if(!pattern)return;
-        const answer=await askName('Разбить паттерн','На сколько равных частей (2–64)? Оригинал сохраняется, части добавятся в список.','3');
+        const copies=seq.arrangement.filter(c=>c.patternId===pattern.id);
+        const placement=copies.find(c=>c.id===state.placementId)??(copies.length===1?copies[0]:null);
+        const answer=await choosePatternSplit({canApply:!!placement});
         if(answer===null||getSeq()!==seq||getPattern()!==pattern)return;
-        try{const parts=splitPatternCopies(seq,pattern.id,Number(answer));refreshHeader();onEdit?.();$('#prEditStatus').textContent=`Создано частей: ${parts.length}. Оригинал сохранён; новые части не размещены в аранжировке.`;}catch(e){$('#prEditStatus').textContent=e.message;}
+        try{
+            stop(false);
+            const parts=splitPatternCopies(seq,pattern.id,answer.parts,{placementId:answer.apply?placement.id:null});
+            refreshHeader();onEdit?.();
+            $('#prEditStatus').textContent=`Создано частей: ${parts.length}. Оригинал сохранён. ${answer.apply?'Текущий клип заменён частями.':'Новые части не размещены в аранжировке.'}`;
+            if(answer.apply){state.placementId=null;onBackToArranger?.();}
+        }catch(e){$('#prEditStatus').textContent=e.message;}
     };
     $('#prSourceGrid').onclick=()=>{const p=getPattern();if(p)editSourceGrid(p,getTimeDiv(),()=>{dirty=true;onEdit?.();});};
     $('#prSourceGridShow').onclick=()=>{const p=getPattern();if(!validSourceGrid(p?.sourceGrid)){if(p)editSourceGrid(p,getTimeDiv(),()=>{dirty=true;onEdit?.();});return;}p.sourceGrid.visible=p.sourceGrid.visible===false;dirty=true;onEdit?.();};

@@ -817,3 +817,11 @@ source timing grid offsets are translated for each part. Each part must contain
 an integer number of ticks (not necessarily whole bars). Patterns with automation
 are currently rejected explicitly to avoid losing their envelopes. The creation
 is one project edit and can be undone using the existing Undo workflow.
+
+Pattern splitting v1.58.2 adds **Применить в аранжировщике к текущему клипу**.
+It replaces only the opened placement with consecutive part placements over the
+same tick span and returns to Arranger. Other copies and the original definition
+remain intact. If there is exactly one placement it can also be identified from
+the channel view; ambiguous multiple placements require opening a specific clip.
+The checkbox defaults off. Creating definitions and replacing the placement are
+one project edit for the existing Undo workflow.
